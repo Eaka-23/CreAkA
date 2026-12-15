@@ -1,0 +1,190 @@
+{
+  "entities": {
+    "UserSummary": {
+      "title": "UserSummary",
+      "description": "Non-PII creator account summary and segmentation metadata",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "nickname": { "type": "string", "maxLength": 80 },
+        "stageName": { "type": "string", "maxLength": 80 },
+        "userSegments": { "type": "array" },
+        "creativeInterests": { "type": "array" },
+        "userNeeds": { "type": "array" },
+        "acquisitionSource": { "type": "string", "maxLength": 80 },
+        "leadStatus": {
+          "type": "string",
+          "enum": [
+            "NEW LEAD",
+            "REGISTERED",
+            "PROFILE COMPLETED",
+            "ACTIVE USER",
+            "ENGAGED USER",
+            "POTENTIAL CLIENT",
+            "CUSTOMER",
+            "PARTNER",
+            "INACTIVE"
+          ]
+        },
+        "profileCompletion": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "leadStatus", "createdAt", "updatedAt"]
+    },
+    "UserPrivateLeadInfo": {
+      "title": "UserPrivateLeadInfo",
+      "description": "Isolated PII, contact, UTM, and PDPA consent metadata for a user",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 140 },
+        "email": { "type": "string", "maxLength": 180 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "dateOfBirth": { "type": "string", "maxLength": 20 },
+        "age": { "type": "number" },
+        "education": { "type": "string", "maxLength": 140 },
+        "occupation": { "type": "string", "maxLength": 140 },
+        "organization": { "type": "string", "maxLength": 140 },
+        "instagram": { "type": "string", "maxLength": 140 },
+        "tiktok": { "type": "string", "maxLength": 140 },
+        "facebook": { "type": "string", "maxLength": 140 },
+        "youtube": { "type": "string", "maxLength": 140 },
+        "utmSource": { "type": "string", "maxLength": 100 },
+        "utmMedium": { "type": "string", "maxLength": 100 },
+        "utmCampaign": { "type": "string", "maxLength": 100 },
+        "privacyAcknowledged": { "type": "boolean" },
+        "aiAnalysisConsent": { "type": "boolean" },
+        "marketingConsent": { "type": "boolean" },
+        "communityConsent": { "type": "boolean" },
+        "consentVersion": { "type": "string", "maxLength": 24 },
+        "adminNotes": { "type": "string", "maxLength": 2000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "privacyAcknowledged", "aiAnalysisConsent", "updatedAt"]
+    },
+    "CreativeProfile": {
+      "title": "CreativeProfile",
+      "description": "Creative DNA & Artist Identity profile",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "profileType": { "type": "string", "enum": ["creator", "artist"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "profileType", "title", "createdAt", "updatedAt"]
+    },
+    "ShowProject": {
+      "title": "ShowProject",
+      "description": "CreAkA Show Design & Production Project",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "projectName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "projectType": { "type": "string", "maxLength": 120 },
+        "visibility": { "type": "string", "enum": ["private", "team", "public"] },
+        "status": { "type": "string", "maxLength": 60 },
+        "currentStage": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "projectName", "visibility", "status", "createdAt", "updatedAt"]
+    },
+    "SavedReference": {
+      "title": "SavedReference",
+      "description": "Saved creative reference in My Collection or Project Board",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 240 },
+        "sourcePlatform": { "type": "string", "maxLength": 60 },
+        "originalUrl": { "type": "string", "maxLength": 1000 },
+        "category": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "title", "sourcePlatform", "createdAt"]
+    },
+    "AgentRun": {
+      "title": "AgentRun",
+      "description": "Execution log for CreAkA 7 AI Agents",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "agentId": { "type": "string", "maxLength": 60 },
+        "agentName": { "type": "string", "maxLength": 80 },
+        "taskType": { "type": "string", "maxLength": 120 },
+        "executionStatus": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "agentId", "agentName", "executionStatus", "createdAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Publicly shared reference or collection approved by user",
+      "type": "object",
+      "properties": {
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 80 },
+        "likesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorId", "authorName", "title", "category", "createdAt"]
+    },
+    "SearchLog": {
+      "title": "SearchLog",
+      "description": "Social media & reference search query logs",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "query": { "type": "string", "maxLength": 400 },
+        "platforms": { "type": "array" },
+        "resultCount": { "type": "number" },
+        "status": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "query", "status", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserSummary",
+      "description": "Non-PII creator account summaries"
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": "UserPrivateLeadInfo",
+      "description": "Isolated PII, contact fields, UTM attribution, and PDPA consent"
+    },
+    "/creativeProfiles/{profileId}": {
+      "schema": "CreativeProfile",
+      "description": "Creative DNA & Artist Profiles"
+    },
+    "/projects/{projectId}": {
+      "schema": "ShowProject",
+      "description": "Show Design & Production Projects"
+    },
+    "/references/{referenceId}": {
+      "schema": "SavedReference",
+      "description": "Personal Collection & Project References"
+    },
+    "/agentRuns/{runId}": {
+      "schema": "AgentRun",
+      "description": "AI Agent execution records"
+    },
+    "/searchLogs/{logId}": {
+      "schema": "SearchLog",
+      "description": "Reference discovery search audit records"
+    },
+    "/communityPosts/{postId}": {
+      "schema": "CommunityPost",
+      "description": "Explicitly published community inspirations"
+    }
+  }
+}

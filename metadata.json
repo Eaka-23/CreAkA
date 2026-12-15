@@ -1,0 +1,6 @@
+{
+  "name": "CreAkA. — AI Agents for Creative Show",
+  "description": "AI Creative Studio สำหรับการสร้างสรรค์การแสดง: FIND. THINK. TRANSFORM. CREATE. ด้วย AI Agents 7 บทบาทและ Human Approval Gates",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

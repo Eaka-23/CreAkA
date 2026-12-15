@@ -1,0 +1,307 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Boot connection check
+    match /test/connection {
+      allow get: if true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        request.auth.token.email == 'sahapon.yee@dpu.ac.th' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidUserSummaryShape(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'leadStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'nickname', 'stageName', 'userSegments',
+          'creativeInterests', 'userNeeds', 'acquisitionSource', 'leadStatus',
+          'profileCompletion', 'createdAt', 'updatedAt', 'lastActiveAt'
+        ]) &&
+        data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
+        data.displayName is string && data.displayName.size() <= 120 &&
+        data.leadStatus is string && data.leadStatus in [
+          'NEW LEAD', 'REGISTERED', 'PROFILE COMPLETED', 'ACTIVE USER',
+          'ENGAGED USER', 'POTENTIAL CLIENT', 'CUSTOMER', 'PARTNER', 'INACTIVE'
+        ] &&
+        (!('nickname' in data) || (data.nickname is string && data.nickname.size() <= 80)) &&
+        (!('stageName' in data) || (data.stageName is string && data.stageName.size() <= 80)) &&
+        (!('acquisitionSource' in data) || (data.acquisitionSource is string && data.acquisitionSource.size() <= 80)) &&
+        (!('userSegments' in data) || (data.userSegments is list && data.userSegments.size() <= 15)) &&
+        (!('creativeInterests' in data) || (data.creativeInterests is list && data.creativeInterests.size() <= 20)) &&
+        (!('userNeeds' in data) || (data.userNeeds is list && data.userNeeds.size() <= 20)) &&
+        (!('profileCompletion' in data) || (data.profileCompletion is number && data.profileCompletion >= 0 && data.profileCompletion <= 100));
+    }
+
+    function isValidPrivateLead(data) {
+      return data.keys().hasAll(['uid', 'privacyAcknowledged', 'aiAnalysisConsent', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'phone', 'dateOfBirth', 'age',
+          'education', 'occupation', 'organization', 'agencyOrTeam',
+          'instagram', 'tiktok', 'facebook', 'youtube',
+          'utmSource', 'utmMedium', 'utmCampaign', 'utmContent', 'utmTerm',
+          'privacyAcknowledged', 'aiAnalysisConsent', 'marketingConsent', 'communityConsent',
+          'consentVersion', 'consentDate', 'consentUpdatedDate', 'consentWithdrawalDate',
+          'adminNotes', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() > 0 && data.uid.size() <= 128 &&
+        data.privacyAcknowledged is bool &&
+        data.aiAnalysisConsent is bool &&
+        (!('marketingConsent' in data) || data.marketingConsent is bool) &&
+        (!('communityConsent' in data) || data.communityConsent is bool) &&
+        (!('email' in data) || (data.email is string && data.email.size() <= 180)) &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 40)) &&
+        (!('fullName' in data) || (data.fullName is string && data.fullName.size() <= 140)) &&
+        (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 2000)) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidProfileShape(data) {
+      return data.keys().hasAll(['ownerId', 'profileType', 'title', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'profileType', 'title', 'whoYouAre', 'whatYouLove',
+          'whatYouCanDo', 'dnaReport', 'consent', 'completionPercent', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128 &&
+        data.profileType in ['creator', 'artist'] &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 140 &&
+        (!('completionPercent' in data) || (data.completionPercent is number && data.completionPercent >= 0 && data.completionPercent <= 100)) &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidProjectShape(data) {
+      return data.keys().hasAll(['ownerId', 'projectName', 'visibility', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'isDemo', 'projectName', 'projectType', 'clientOrBrand', 'artistOrPerformer',
+          'visibility', 'status', 'activeStep', 'currentStage', 'dnaProfileId', 'brief',
+          'referenceIds', 'masterPlan', 'transformationSteps', 'transformationMap',
+          'bigIdeas', 'selectedBigIdeaIndex', 'gate01Approved', 'showConcept', 'showDesign',
+          'productionBook', 'productionPlan', 'gate02Approved', 'gate03Approved',
+          'reviewerNotes', 'approvalState', 'versionHistory', 'createdAt', 'updatedAt', 'completedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128 &&
+        data.projectName is string && data.projectName.size() > 0 && data.projectName.size() <= 200 &&
+        data.visibility in ['private', 'team', 'public'] &&
+        data.status is string && data.status.size() <= 60 &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidReferenceShape(data) {
+      return data.keys().hasAll(['ownerId', 'title', 'sourcePlatform', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'projectId', 'title', 'creator', 'sourcePlatform', 'originalUrl',
+          'thumbnailUrl', 'publishedDate', 'category', 'discoveryLevel', 'matchScore',
+          'matchingRationale', 'analysisStatus', 'verificationStatus', 'creativeKeywords',
+          'creativePotential', 'creativeNotes', 'collectionName', 'tags',
+          'evidenceAvailable', 'analysisLimitations', 'insights', 'insightReport',
+          'transformed', 'savedDate', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128 &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 240 &&
+        data.sourcePlatform is string && data.sourcePlatform.size() <= 60 &&
+        (!('originalUrl' in data) || (data.originalUrl is string && data.originalUrl.size() <= 1000));
+    }
+
+    function isValidAgentRunShape(data) {
+      return data.keys().hasAll(['ownerId', 'agentId', 'agentName', 'executionStatus', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'projectId', 'agentId', 'agentName', 'taskType',
+          'executionStatus', 'durationMs', 'inputTokens', 'outputTokens',
+          'humanApprovalStatus', 'userFeedback', 'outputSummary', 'createdAt'
+        ]) &&
+        data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128 &&
+        data.agentId is string && data.agentId.size() <= 60 &&
+        data.agentName is string && data.agentName.size() <= 80 &&
+        data.executionStatus is string && data.executionStatus.size() <= 40;
+    }
+
+    function isValidSearchLogShape(data) {
+      return data.keys().hasAll(['ownerId', 'query', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'projectId', 'query', 'mode', 'platforms', 'resultCount', 'status', 'createdAt'
+        ]) &&
+        data.ownerId is string && data.ownerId.size() > 0 && data.ownerId.size() <= 128 &&
+        data.query is string && data.query.size() <= 400 &&
+        (!('mode' in data) || (data.mode is string && data.mode.size() <= 40)) &&
+        data.status is string && data.status.size() <= 40;
+    }
+
+    function isValidCommunityPostShape(data) {
+      return data.keys().hasAll(['authorId', 'authorName', 'title', 'category', 'likesCount', 'createdAt']) &&
+        data.keys().hasOnly([
+          'id', 'authorId', 'authorName', 'authorRole', 'title', 'category',
+          'summary', 'originalUrl', 'platform', 'tags', 'likesCount', 'comments', 'createdAt', 'updatedAt'
+        ]) &&
+        data.authorId is string && data.authorId.size() > 0 && data.authorId.size() <= 128 &&
+        data.authorName is string && data.authorName.size() <= 120 &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+        data.category is string && data.category.size() <= 80 &&
+        data.likesCount is int && data.likesCount >= 0;
+    }
+
+    // Admin registry
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Users (non-PII summary)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(userId) && isOwner(userId) &&
+        isValidUserSummaryShape(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().leadStatus in ['NEW LEAD', 'REGISTERED'];
+      allow update: if isValidId(userId) && isValidUserSummaryShape(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().leadStatus in ['NEW LEAD', 'REGISTERED', 'PROFILE COMPLETED', 'ACTIVE USER', 'ENGAGED USER'])
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // Isolated PII & PDPA Consent
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin() || isOwner(userId);
+        allow create: if isValidId(userId) && isValidId(docId) &&
+          isOwner(userId) &&
+          isValidPrivateLead(incoming()) &&
+          incoming().uid == request.auth.uid;
+        allow update: if isValidId(userId) && isValidId(docId) &&
+          isValidPrivateLead(incoming()) &&
+          incoming().uid == existing().uid && (
+            isAdmin() ||
+            (isOwner(userId) && !incoming().diff(existing()).affectedKeys().hasAny(['adminNotes']))
+          );
+        allow delete: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // Creative DNA & Artist Profiles
+    match /creativeProfiles/{profileId} {
+      allow get: if isValidId(profileId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(profileId) && isSignedIn() &&
+        isValidProfileShape(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(profileId) && isSignedIn() &&
+        isValidProfileShape(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isValidId(profileId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // Show Projects
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && (
+        isOwner(existing().ownerId) || isAdmin() || existing().visibility == 'public'
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid) || resource.data.visibility == 'public';
+      allow create: if isValidId(projectId) && isSignedIn() &&
+        isValidProjectShape(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(projectId) && isSignedIn() &&
+        isValidProjectShape(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isValidId(projectId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // References & My Collection
+    match /references/{referenceId} {
+      allow get: if isValidId(referenceId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(referenceId) && isSignedIn() &&
+        isValidReferenceShape(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(referenceId) && isSignedIn() &&
+        isValidReferenceShape(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isValidId(referenceId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // AI Agent Execution Logs
+    match /agentRuns/{runId} {
+      allow get: if isValidId(runId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(runId) && isSignedIn() &&
+        isValidAgentRunShape(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(runId) && isSignedIn() &&
+        isValidAgentRunShape(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        (isOwner(existing().ownerId) || isAdmin());
+      allow delete: if isValidId(runId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // Search Logs
+    match /searchLogs/{logId} {
+      allow get: if isValidId(logId) && (isOwner(existing().ownerId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(logId) && isSignedIn() &&
+        isValidSearchLogShape(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow delete: if isValidId(logId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // Community Posts (explicit user-approved public items)
+    match /communityPosts/{postId} {
+      allow get: if isValidId(postId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create: if isValidId(postId) && isSignedIn() &&
+        isValidCommunityPostShape(incoming()) &&
+        incoming().authorId == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(postId) && isSignedIn() &&
+        isValidCommunityPostShape(incoming()) &&
+        incoming().authorId == existing().authorId &&
+        incoming().createdAt == existing().createdAt && (
+          isOwner(existing().authorId) || isAdmin() ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'comments'])
+        );
+      allow delete: if isValidId(postId) && (isOwner(existing().authorId) || isAdmin());
+    }
+  }
+}
