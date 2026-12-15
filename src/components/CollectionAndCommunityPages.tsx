@@ -1,7 +1,26 @@
 import React, { useState } from 'react';
-import { ExternalLink, FolderPlus, Heart, MessageSquare, Plus, Trash2 } from 'lucide-react';
+import {
+  AlertCircle,
+  ExternalLink,
+  FolderPlus,
+  Heart,
+  Loader2,
+  MessageSquare,
+  Plus,
+  Trash2,
+  Wand2,
+} from 'lucide-react';
 import { REFERENCE_CATEGORIES } from '../data/creakaSeed';
 import type { CommunityPost, ReferenceItem, ShowProject } from '../types/creaka';
+
+function isSafeHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
 
 interface MyCollectionPageProps {
   references: ReferenceItem[];
@@ -9,6 +28,7 @@ interface MyCollectionPageProps {
   onSaveReference: (ref: ReferenceItem) => void;
   onDeleteReference: (id: string) => void;
   onAddRefToProject: (ref: ReferenceItem, projectId: string) => void;
+  onCreateBigIdeaFromRef?: (ref: ReferenceItem) => void;
 }
 
 export const MyCollectionPage: React.FC<MyCollectionPageProps> = ({
@@ -17,6 +37,7 @@ export const MyCollectionPage: React.FC<MyCollectionPageProps> = ({
   onSaveReference,
   onDeleteReference,
   onAddRefToProject,
+  onCreateBigIdeaFromRef,
 }) => {
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [compareIds, setCompareIds] = useState<string[]>([]);
@@ -26,22 +47,67 @@ export const MyCollectionPage: React.FC<MyCollectionPageProps> = ({
   const [newCategory, setNewCategory] = useState('Stage');
   const [newNotes, setNewNotes] = useState('');
   const [targetProjectId, setTargetProjectId] = useState(projects[0]?.id || '');
+  const [isExtractingUrl, setIsExtractingUrl] = useState(false);
+  const [urlError, setUrlError] = useState<string | null>(null);
 
   const filtered = references.filter(
     (r) => selectedCategory === 'ALL' || r.category === selectedCategory
   );
 
-  const handleAddManual = (e: React.FormEvent) => {
+  const handleAddManual = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newTitle.trim()) return;
+    setUrlError(null);
+    const trimmedUrl = newUrl.trim();
+    const trimmedTitle = newTitle.trim();
+    if (!trimmedTitle && !trimmedUrl) {
+      setUrlError('กรุณาระบุชื่อไอเดีย หรือวาง URL เพื่อสกัดไอเดียอัตโนมัติ');
+      return;
+    }
+
+    if (trimmedUrl) {
+      setIsExtractingUrl(true);
+      try {
+        const resp = await fetch('/api/ideas/from-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url: trimmedUrl,
+            action: 'save-idea',
+            title: trimmedTitle || undefined,
+            notes: newNotes.trim() || undefined,
+            category: newCategory,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || 'ไม่สามารถดึงไอเดียจาก URL ได้');
+        onSaveReference({
+          ...data.ideaRef,
+          ownerId: projects[0]?.ownerId || 'demo-user',
+          projectId: targetProjectId,
+          creativeNotes: newNotes.trim() || data.ideaSummary?.coreConcept || '',
+          collectionName: newCollection.trim() || 'GENERAL MOODBOARD',
+          tags: data.ideaSummary?.creativeKeywords || [newCategory],
+          savedDate: new Date().toISOString().slice(0, 10),
+        });
+        setNewTitle('');
+        setNewUrl('');
+        setNewNotes('');
+      } catch (err) {
+        setUrlError(err instanceof Error ? err.message : 'ไม่สามารถดึงข้อมูลจาก URL ได้');
+      } finally {
+        setIsExtractingUrl(false);
+      }
+      return;
+    }
+
     onSaveReference({
       id: `col-${Date.now()}`,
       ownerId: projects[0]?.ownerId || 'demo-user',
       projectId: targetProjectId,
-      title: newTitle.trim(),
+      title: trimmedTitle,
       creator: 'Personal Collection',
-      sourcePlatform: newUrl ? 'External URL' : 'Personal Note',
-      originalUrl: newUrl.trim(),
+      sourcePlatform: 'Personal Note',
+      originalUrl: '',
       thumbnailUrl: '',
       publishedDate: new Date().toISOString().slice(0, 10),
       category: newCategory,
@@ -53,7 +119,7 @@ export const MyCollectionPage: React.FC<MyCollectionPageProps> = ({
       creativeNotes: newNotes.trim(),
       collectionName: newCollection.trim() || 'GENERAL MOODBOARD',
       tags: [newCategory],
-      evidenceAvailable: newUrl ? 'User URL + Creative Note' : 'Personal Note',
+      evidenceAvailable: 'Personal Note',
       analysisLimitations: 'ยังไม่ได้วิเคราะห์ด้วย Insight Agent',
       verificationStatus: 'USER_IMPORTED',
       analysisStatus: 'USER_DESCRIPTION',
@@ -100,50 +166,59 @@ export const MyCollectionPage: React.FC<MyCollectionPageProps> = ({
         </div>
       </div>
 
-      {/* Add Reference Form */}
+      {/* Add Reference / URL Idea Form */}
       <form
         onSubmit={handleAddManual}
-        className="border border-[#101010] dark:border-neutral-700 p-5 bg-[#F0F0F0]/50 dark:bg-neutral-900 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs"
+        className="border border-[#101010] dark:border-neutral-700 p-5 bg-[#F0F0F0]/50 dark:bg-neutral-900 space-y-3 text-xs"
       >
-        <input
-          type="text"
-          value={newTitle}
-          onChange={(e) => setNewTitle(e.target.value)}
-          placeholder="ชื่อ Reference / ไอเดีย *"
-          className="px-3 py-2 bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700"
-        />
-        <input
-          type="url"
-          value={newUrl}
-          onChange={(e) => setNewUrl(e.target.value)}
-          placeholder="URL (ถ้ามี)"
-          className="px-3 py-2 bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700"
-        />
-        <select
-          value={newCategory}
-          onChange={(e) => setNewCategory(e.target.value)}
-          className="px-3 py-2 bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700"
-        >
-          {REFERENCE_CATEGORIES.filter((c) => c !== 'ALL').map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <input
-          type="text"
-          value={newNotes}
-          onChange={(e) => setNewNotes(e.target.value)}
-          placeholder="Creative Note"
-          className="px-3 py-2 bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700"
-        />
-        <button
-          type="submit"
-          className="px-4 py-2 font-mono font-bold bg-[#FF4026] text-white hover:bg-[#101010] transition-colors inline-flex items-center justify-center gap-1"
-        >
-          <Plus className="w-4 h-4" />
-          <span>ADD TO ARCHIVE</span>
-        </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <input
+            type="url"
+            value={newUrl}
+            onChange={(e) => setNewUrl(e.target.value)}
+            placeholder="วาง URL เพื่อสกัดไอเดียอัตโนมัติ (ถ้ามี)"
+            className="px-3 py-2 bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700"
+          />
+          <input
+            type="text"
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder="ชื่อไอเดีย (ปล่อยว่างถ้าใส่ URL)"
+            className="px-3 py-2 bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700"
+          />
+          <select
+            value={newCategory}
+            onChange={(e) => setNewCategory(e.target.value)}
+            className="px-3 py-2 bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700"
+          >
+            {REFERENCE_CATEGORIES.filter((c) => c !== 'ALL').map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          <input
+            type="text"
+            value={newNotes}
+            onChange={(e) => setNewNotes(e.target.value)}
+            placeholder="โน้ตสิ่งที่ชอบ / เป้าหมาย Big Idea"
+            className="px-3 py-2 bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700"
+          />
+          <button
+            type="submit"
+            disabled={isExtractingUrl}
+            className="px-4 py-2 font-mono font-bold bg-[#FF4026] text-white hover:bg-[#101010] transition-colors inline-flex items-center justify-center gap-1"
+          >
+            {isExtractingUrl ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
+            <span>{isExtractingUrl ? 'EXTRACTING URL...' : newUrl.trim() ? 'EXTRACT & SAVE URL' : 'ADD TO ARCHIVE'}</span>
+          </button>
+        </div>
+        {urlError && (
+          <p className="text-[#FF4026] flex items-center gap-1.5">
+            <AlertCircle className="w-3.5 h-3.5" />
+            <span>{urlError}</span>
+          </p>
+        )}
       </form>
 
       {/* Compare Bar */}
@@ -217,6 +292,16 @@ export const MyCollectionPage: React.FC<MyCollectionPageProps> = ({
               {ref.creativeNotes || ref.creativePotential}
             </p>
             <div className="pt-2 border-t border-[#F0F0F0] dark:border-neutral-800 flex flex-wrap items-center gap-2 text-[11px] font-mono">
+              {onCreateBigIdeaFromRef && (
+                <button
+                  type="button"
+                  onClick={() => onCreateBigIdeaFromRef(ref)}
+                  className="px-2.5 py-1 bg-[#FF4026] text-white font-bold hover:bg-[#101010] transition-colors inline-flex items-center gap-1"
+                >
+                  <Wand2 className="w-3 h-3" />
+                  <span>สร้าง BIG IDEA</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => toggleCompare(ref.id)}
@@ -236,7 +321,7 @@ export const MyCollectionPage: React.FC<MyCollectionPageProps> = ({
                 <FolderPlus className="w-3 h-3" />
                 <span>ADD TO PROJECT</span>
               </button>
-              {ref.originalUrl && (
+              {ref.originalUrl && isSafeHttpUrl(ref.originalUrl) && (
                 <a
                   href={ref.originalUrl}
                   target="_blank"

@@ -5,10 +5,12 @@ import {
   Check,
   ExternalLink,
   FolderPlus,
+  Lightbulb,
+  Link2,
   Loader2,
-  Plus,
   Search,
   Sparkles,
+  Wand2,
 } from 'lucide-react';
 import { REFERENCE_CATEGORIES } from '../data/creakaSeed';
 import type {
@@ -19,12 +21,38 @@ import type {
   TransformationMapRow,
 } from '../types/creaka';
 
+export type UrlEngineAction = 'save-idea' | 'find-similar' | 'create-big-idea';
+
+interface UrlIdeaSummaryView {
+  title: string;
+  creator: string;
+  sourcePlatform: string;
+  category: string;
+  coreConcept: string;
+  visualAndStageHighlights: string[];
+  creativeKeywords: string[];
+  creativePotential: string;
+  suggestedSearchQuery: string;
+  urlContextSummary: string;
+}
+
+function isSafeHttpUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 interface ExploreRefPageProps {
   activeProject: ShowProject;
   activeDna: CreativeDnaProfile;
   savedReferences: ReferenceItem[];
   initialQuery?: string;
   initialMode?: 'FIND REF' | 'FIND & THINK' | 'AUTO CREATE';
+  initialImportUrl?: string;
+  initialUrlAction?: UrlEngineAction;
   onSaveReference: (ref: ReferenceItem) => void;
   onAddRefToProject: (ref: ReferenceItem) => void;
   onSaveTransformResults: (payload: {
@@ -51,6 +79,8 @@ export const ExploreRefPage: React.FC<ExploreRefPageProps> = ({
   savedReferences,
   initialQuery,
   initialMode,
+  initialImportUrl,
+  initialUrlAction,
   onSaveReference,
   onAddRefToProject,
   onSaveTransformResults,
@@ -70,6 +100,7 @@ export const ExploreRefPage: React.FC<ExploreRefPageProps> = ({
   const [isSearching, setIsSearching] = useState(false);
   const [activeProgressStep, setActiveProgressStep] = useState<number>(-1);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [statusNotice, setStatusNotice] = useState<string | null>(null);
 
   const [discoveredRefs, setDiscoveredRefs] = useState<ReferenceItem[]>([]);
   const [searchQueries, setSearchQueries] = useState<
@@ -83,13 +114,18 @@ export const ExploreRefPage: React.FC<ExploreRefPageProps> = ({
 
   const [selectedRefIds, setSelectedRefIds] = useState<string[]>([]);
   const [analyzingRefId, setAnalyzingRefId] = useState<string | null>(null);
+  const [transformingRefId, setTransformingRefId] = useState<string | null>(null);
   const [activeInsightRef, setActiveInsightRef] = useState<ReferenceItem | null>(null);
 
-  // Manual URL import
-  const [importUrl, setImportUrl] = useState('');
+  // URL-to-Idea / Find / Big Idea Engine
+  const [importUrl, setImportUrl] = useState(initialImportUrl || '');
   const [importTitle, setImportTitle] = useState('');
-  const [importNotes, setImportNotes] = useState('');
-  const [isImporting, setIsImporting] = useState(false);
+  const [importNotes, setImportNotes] = useState(initialImportUrl && initialQuery ? initialQuery : '');
+  const [urlBusyAction, setUrlBusyAction] = useState<UrlEngineAction | null>(null);
+  const [extractedUrlIdea, setExtractedUrlIdea] = useState<{
+    ideaRef: ReferenceItem;
+    ideaSummary: UrlIdeaSummaryView;
+  } | null>(null);
 
   // Transformation output
   const [transformResult, setTransformResult] = useState<{
@@ -99,6 +135,7 @@ export const ExploreRefPage: React.FC<ExploreRefPageProps> = ({
   } | null>(null);
 
   const savedIds = new Set(savedReferences.map((r) => r.id));
+  const autoTriggeredUrlRef = React.useRef(false);
 
   const handleRunSearch = async () => {
     if (!searchQuery.trim()) {
@@ -211,43 +248,132 @@ export const ExploreRefPage: React.FC<ExploreRefPageProps> = ({
     }
   };
 
+  const runUrlEngine = React.useCallback(
+    async (
+      action: UrlEngineAction,
+      overrideUrl?: string,
+      overrideNotes?: string
+    ) => {
+      const targetUrl = (overrideUrl ?? importUrl).trim();
+      const targetNotes = (overrideNotes ?? importNotes).trim();
+      if (!targetUrl) {
+        setErrorMsg('กรุณาวาง URL (YouTube / TikTok / Instagram / Pinterest / เว็บไซต์) ก่อนดำเนินการ');
+        return;
+      }
+
+      setUrlBusyAction(action);
+      setErrorMsg(null);
+      setStatusNotice(null);
+      if (action !== 'save-idea') {
+        setActiveProgressStep(action === 'find-similar' ? 1 : 3);
+      }
+
+      try {
+        const resp = await fetch('/api/ideas/from-url', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url: targetUrl,
+            action,
+            title: importTitle.trim(),
+            notes: targetNotes,
+            category: categoryFilter === 'ALL' ? undefined : categoryFilter,
+            brief: activeProject.brief,
+            dna: activeDna.dnaReport || activeDna.whatYouLove,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.error || 'ไม่สามารถประมวลผล URL ได้');
+
+        const baseRef: ReferenceItem = {
+          ...data.ideaRef,
+          ownerId: activeProject.ownerId,
+          projectId: activeProject.id,
+          creativeNotes: targetNotes || data.ideaSummary?.coreConcept || data.ideaRef?.creativePotential || '',
+          collectionName: activeProject.brief.projectName || 'URL IDEA ARCHIVE',
+          tags: data.ideaSummary?.creativeKeywords || data.ideaRef?.creativeKeywords || [],
+          insightReport: data.insightResult?.data || undefined,
+          transformed: action === 'create-big-idea',
+          savedDate: new Date().toISOString().slice(0, 10),
+        };
+
+        setExtractedUrlIdea({
+          ideaRef: baseRef,
+          ideaSummary: data.ideaSummary,
+        });
+        onSaveReference(baseRef);
+        onAddRefToProject(baseRef);
+        setSelectedRefIds((prev) => (prev.includes(baseRef.id) ? prev : [baseRef.id, ...prev]));
+
+        if (action === 'save-idea') {
+          setDiscoveredRefs((prev) => [baseRef, ...prev.filter((r) => r.id !== baseRef.id)]);
+          setStatusNotice(`สกัดและเก็บไอเดีย "${baseRef.title}" ลงใน MY COLLECTION และโปรเจกต์แล้ว`);
+        } else if (action === 'find-similar') {
+          const similarRefs: ReferenceItem[] = (data.discovery?.references || []).map((r: ReferenceItem) => ({
+            ...r,
+            ownerId: activeProject.ownerId,
+            projectId: activeProject.id,
+            creativeNotes: r.creativePotential || '',
+            collectionName: activeProject.brief.projectName,
+            tags: r.creativeKeywords || [],
+            savedDate: new Date().toISOString().slice(0, 10),
+          }));
+          setDiscoveredRefs([baseRef, ...similarRefs]);
+          setSearchQueries(data.discovery?.searchQueries || []);
+          setConnectorNotice(data.discovery?.connectorStatus || null);
+          setActiveProgressStep(2);
+          onLogSearch(targetUrl, ['URL Intelligence', 'Google Search'], similarRefs.length + 1, 'URL_FIND_SIMILAR');
+          setStatusNotice(
+            `สกัดไอเดียจาก URL และค้นพบไอเดียที่เกี่ยวข้องเพิ่มเติม ${similarRefs.length} รายการ (บันทึกต้นฉบับลงคลังแล้ว)`
+          );
+        } else if (action === 'create-big-idea') {
+          setDiscoveredRefs((prev) => [baseRef, ...prev.filter((r) => r.id !== baseRef.id)]);
+          if (data.insightResult?.data) {
+            setActiveInsightRef(baseRef);
+          }
+          if (data.transformResult?.data) {
+            setTransformResult(data.transformResult.data);
+            onSaveTransformResults({
+              steps: data.transformResult.data.transformationSteps,
+              map: data.transformResult.data.transformationMap,
+              proposals: data.transformResult.data.bigIdeaProposals,
+            });
+          }
+          setActiveProgressStep(5);
+          setStatusNotice(
+            `สร้าง 3 Big Ideas จริงจาก "${baseRef.title}" สำเร็จ และบันทึกเข้าโปรเจกต์ "${activeProject.brief.projectName}" แล้ว`
+          );
+        }
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'ไม่สามารถดึงไอเดียจาก URL ได้');
+      } finally {
+        setUrlBusyAction(null);
+      }
+    },
+    [
+      importUrl,
+      importNotes,
+      importTitle,
+      categoryFilter,
+      activeProject,
+      activeDna,
+      onSaveReference,
+      onAddRefToProject,
+      onLogSearch,
+      onSaveTransformResults,
+    ]
+  );
+
+  React.useEffect(() => {
+    if (initialImportUrl && initialUrlAction && !autoTriggeredUrlRef.current) {
+      autoTriggeredUrlRef.current = true;
+      void runUrlEngine(initialUrlAction, initialImportUrl, initialQuery || '');
+    }
+  }, [initialImportUrl, initialUrlAction, initialQuery, runUrlEngine]);
+
   const handleImportManualUrl = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!importUrl.trim()) return;
-    setIsImporting(true);
-    setErrorMsg(null);
-    try {
-      const resp = await fetch('/api/references/import', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          url: importUrl,
-          title: importTitle,
-          category: categoryFilter === 'ALL' ? 'Stage' : categoryFilter,
-          notes: importNotes,
-        }),
-      });
-      const data = await resp.json();
-      if (!resp.ok) throw new Error(data.error || 'Import failed');
-      const newRef: ReferenceItem = {
-        ...data,
-        ownerId: activeProject.ownerId,
-        projectId: activeProject.id,
-        creativeNotes: importNotes || data.creativePotential,
-        collectionName: activeProject.brief.projectName,
-        tags: data.creativeKeywords || [],
-        savedDate: new Date().toISOString().slice(0, 10),
-      };
-      setDiscoveredRefs((prev) => [newRef, ...prev]);
-      onSaveReference(newRef);
-      setImportUrl('');
-      setImportTitle('');
-      setImportNotes('');
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'ไม่สามารถนำเข้า URL ได้');
-    } finally {
-      setIsImporting(false);
-    }
+    await runUrlEngine('save-idea');
   };
 
   const handleAnalyzeRef = async (ref: ReferenceItem) => {
@@ -315,6 +441,39 @@ export const ExploreRefPage: React.FC<ExploreRefPageProps> = ({
       setErrorMsg(err instanceof Error ? err.message : 'Transform failed');
     } finally {
       setIsSearching(false);
+    }
+  };
+
+  const handleCreateBigIdeaFromSingleRef = async (ref: ReferenceItem) => {
+    setTransformingRefId(ref.id);
+    setErrorMsg(null);
+    setStatusNotice(null);
+    setActiveProgressStep(4);
+    try {
+      const resp = await fetch('/api/creative/transform', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          references: [ref],
+          brief: { ...activeProject.brief, rawQuery: searchQuery },
+          dna: activeDna.dnaReport || activeDna.whatYouLove,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'ไม่สามารถสร้าง Big Idea ได้');
+      setActiveProgressStep(5);
+      setTransformResult(data.data);
+      onSaveTransformResults({
+        steps: data.data.transformationSteps,
+        map: data.data.transformationMap,
+        proposals: data.data.bigIdeaProposals,
+      });
+      onSaveReference({ ...ref, transformed: true });
+      setStatusNotice(`สร้าง 3 Big Ideas จาก "${ref.title}" สำเร็จ — เลื่อนลงเพื่อดูหรือเปิดใน AI STUDIO`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'สร้าง Big Idea ไม่สำเร็จ');
+    } finally {
+      setTransformingRefId(null);
     }
   };
 
@@ -529,47 +688,155 @@ export const ExploreRefPage: React.FC<ExploreRefPageProps> = ({
         </div>
       )}
 
-      {/* Manual URL Import Bar */}
+      {statusNotice && (
+        <div className="border border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/20 p-4 text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Lightbulb className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{statusNotice}</span>
+          </div>
+          {transformResult && (
+            <button
+              type="button"
+              onClick={onGoToStudio}
+              className="px-3 py-1.5 font-mono font-bold bg-[#101010] text-white hover:bg-[#FF4026] shrink-0"
+            >
+              OPEN IN AI STUDIO →
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* URL-TO-IDEA & BIG IDEA ENGINE */}
       <form
         onSubmit={handleImportManualUrl}
-        className="border border-[#D9D9D9] dark:border-neutral-800 bg-[#F0F0F0]/50 dark:bg-neutral-900 p-5 space-y-3"
+        className="border-2 border-[#101010] dark:border-neutral-700 bg-[#F0F0F0]/50 dark:bg-neutral-900 p-5 sm:p-6 space-y-4"
       >
-        <p className="font-mono text-xs font-semibold">
-          MANUAL REFERENCE IMPORT (YouTube / TikTok / Instagram / Pinterest / Vimeo / Web)
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D9D9D9] dark:border-neutral-800 pb-3">
+          <div>
+            <p className="font-mono text-xs font-bold text-[#FF4026] flex items-center gap-1.5">
+              <Link2 className="w-3.5 h-3.5" />
+              <span>URL → IDEA &amp; BIG IDEA ENGINE</span>
+            </p>
+            <p className="text-xs text-[#333333] dark:text-neutral-300 mt-0.5">
+              วางลิงก์ (YouTube / TikTok / Instagram / Pinterest / เว็บไซต์) เพื่อเก็บเป็นไอเดีย, ค้นหาไอเดียคล้ายกัน หรือแปลงเป็น Big Idea 3 ทางเลือกได้จริง
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
           <input
             type="url"
             value={importUrl}
             onChange={(e) => setImportUrl(e.target.value)}
-            placeholder="วาง URL จริงของ Reference ที่นี่..."
-            className="px-3 py-2 text-xs bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700"
+            placeholder="วาง URL ที่นี่ เช่น https://www.youtube.com/watch?v=..."
+            className="md:col-span-5 px-3 py-2.5 text-xs bg-white dark:bg-neutral-950 border border-[#101010] dark:border-neutral-700 focus:outline-none focus:border-[#FF4026]"
           />
           <input
             type="text"
             value={importTitle}
             onChange={(e) => setImportTitle(e.target.value)}
-            placeholder="ชื่อ Reference (ถ้าทราบ)"
-            className="px-3 py-2 text-xs bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700"
+            placeholder="ตั้งชื่อไอเดีย (ปล่อยว่างให้ดึงจากลิงก์อัตโนมัติ)"
+            className="md:col-span-3 px-3 py-2.5 text-xs bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700 focus:outline-none"
           />
-          <div className="flex gap-2">
-            <input
-              type="text"
-              value={importNotes}
-              onChange={(e) => setImportNotes(e.target.value)}
-              placeholder="โน้ตสิ่งที่ชอบในคลิป/ภาพนี้"
-              className="flex-1 px-3 py-2 text-xs bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700"
-            />
-            <button
-              type="submit"
-              disabled={isImporting}
-              className="px-4 py-2 text-xs font-semibold bg-[#101010] text-white hover:bg-[#FF4026] transition-colors whitespace-nowrap inline-flex items-center gap-1"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>IMPORT</span>
-            </button>
-          </div>
+          <input
+            type="text"
+            value={importNotes}
+            onChange={(e) => setImportNotes(e.target.value)}
+            placeholder="โน้ตสิ่งที่ชอบ / โจทย์ที่อยากนำไปทำ Big Idea"
+            className="md:col-span-4 px-3 py-2.5 text-xs bg-white dark:bg-neutral-950 border border-[#D9D9D9] dark:border-neutral-700 focus:outline-none"
+          />
         </div>
+
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="submit"
+            disabled={urlBusyAction !== null}
+            className="px-4 py-2.5 text-xs font-mono font-bold border border-[#101010] dark:border-neutral-600 bg-white dark:bg-neutral-950 hover:bg-[#101010] hover:text-white transition-colors inline-flex items-center gap-1.5"
+          >
+            {urlBusyAction === 'save-idea' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FF4026]" />
+            ) : (
+              <Bookmark className="w-3.5 h-3.5 text-[#FF4026]" />
+            )}
+            <span>เก็บ URL เป็นไอเดีย (SAVE IDEA)</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={urlBusyAction !== null}
+            onClick={() => runUrlEngine('find-similar')}
+            className="px-4 py-2.5 text-xs font-mono font-bold bg-[#101010] text-white hover:bg-[#FF4026] transition-colors inline-flex items-center gap-1.5"
+          >
+            {urlBusyAction === 'find-similar' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Search className="w-3.5 h-3.5" />
+            )}
+            <span>หาไอเดียคล้ายกันจาก URL (FIND SIMILAR)</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={urlBusyAction !== null}
+            onClick={() => runUrlEngine('create-big-idea')}
+            className="px-5 py-2.5 text-xs font-mono font-bold bg-[#FF4026] text-white hover:bg-[#101010] transition-colors inline-flex items-center gap-1.5"
+          >
+            {urlBusyAction === 'create-big-idea' ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Wand2 className="w-3.5 h-3.5" />
+            )}
+            <span>สร้าง BIG IDEA จาก URL นี้เลย</span>
+          </button>
+        </div>
+
+        {extractedUrlIdea && (
+          <div className="border border-[#101010] dark:border-neutral-700 bg-white dark:bg-neutral-950 p-4 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-[11px] font-bold text-[#FF4026]">
+                EXTRACTED URL IDEA · {extractedUrlIdea.ideaSummary.sourcePlatform} ·{' '}
+                {extractedUrlIdea.ideaSummary.category}
+              </span>
+              <span className="font-mono text-[10px] text-[#808080]">
+                {extractedUrlIdea.ideaRef.evidenceAvailable}
+              </span>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-4">
+              {extractedUrlIdea.ideaRef.thumbnailUrl &&
+                isSafeHttpUrl(extractedUrlIdea.ideaRef.thumbnailUrl) && (
+                  <img
+                    src={extractedUrlIdea.ideaRef.thumbnailUrl}
+                    alt={extractedUrlIdea.ideaSummary.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full sm:w-44 h-28 object-cover border border-[#D9D9D9] dark:border-neutral-800 shrink-0"
+                  />
+                )}
+              <div className="space-y-2 flex-1">
+                <h3 className="font-display text-base font-bold">
+                  {extractedUrlIdea.ideaSummary.title}
+                </h3>
+                <p className="text-[#333333] dark:text-neutral-300 leading-relaxed">
+                  <strong>Core Concept:</strong> {extractedUrlIdea.ideaSummary.coreConcept}
+                </p>
+                {extractedUrlIdea.ideaSummary.visualAndStageHighlights.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {extractedUrlIdea.ideaSummary.visualAndStageHighlights.map((hl, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2 py-0.5 border border-[#D9D9D9] dark:border-neutral-700 bg-[#F0F0F0]/60 dark:bg-neutral-900 text-[11px]"
+                      >
+                        ■ {hl}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <p className="text-[#FF4026] font-medium">
+                  <strong>Big Idea Potential:</strong> {extractedUrlIdea.ideaSummary.creativePotential}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
       </form>
 
       {/* Transform Action Bar */}
@@ -666,14 +933,28 @@ export const ExploreRefPage: React.FC<ExploreRefPageProps> = ({
                       <div className="p-4 border-t border-[#F0F0F0] dark:border-neutral-800 flex flex-wrap items-center gap-2">
                         <button
                           type="button"
+                          onClick={() => handleCreateBigIdeaFromSingleRef(ref)}
+                          disabled={transformingRefId === ref.id || isSearching}
+                          className="px-2.5 py-1.5 text-[11px] font-mono font-bold bg-[#FF4026] text-white hover:bg-[#101010] transition-colors inline-flex items-center gap-1"
+                        >
+                          {transformingRefId === ref.id ? (
+                            <Loader2 className="w-3 h-3 animate-spin" />
+                          ) : (
+                            <Wand2 className="w-3 h-3" />
+                          )}
+                          <span>CREATE BIG IDEA</span>
+                        </button>
+
+                        <button
+                          type="button"
                           onClick={() => toggleSelectRef(ref.id)}
                           className={`px-2.5 py-1.5 text-[11px] font-mono font-semibold border transition-colors ${
                             isSelected
-                              ? 'bg-[#FF4026] text-white border-[#FF4026]'
+                              ? 'bg-[#101010] text-white border-[#101010]'
                               : 'border-[#101010] dark:border-neutral-700 hover:bg-[#101010] hover:text-white'
                           }`}
                         >
-                          {isSelected ? 'SELECTED' : 'SELECT FOR TRANSFORM'}
+                          {isSelected ? 'SELECTED' : 'SELECT'}
                         </button>
 
                         <button
@@ -708,7 +989,7 @@ export const ExploreRefPage: React.FC<ExploreRefPageProps> = ({
                           <span>ADD TO PROJECT</span>
                         </button>
 
-                        {ref.originalUrl && (
+                        {ref.originalUrl && isSafeHttpUrl(ref.originalUrl) && (
                           <a
                             href={ref.originalUrl}
                             target="_blank"

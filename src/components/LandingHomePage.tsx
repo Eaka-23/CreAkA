@@ -6,17 +6,21 @@ import {
   ExternalLink,
   FolderPlus,
   Link2,
+  MessageSquareLock,
   Paperclip,
   Play,
   Plus,
   Search,
   Shield,
+  UserCheck,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { AI_AGENTS_CATALOG, EDITORIAL_IMAGES, REFERENCE_CATEGORIES } from '../data/creakaSeed';
 import type {
   AgentId,
   CommunityPost,
+  MemberAccount,
   PageId,
   ReferenceItem,
   ShowProject,
@@ -30,10 +34,16 @@ interface LandingHomePageProps {
   communityPosts: CommunityPost[];
   onNavigate: (page: PageId) => void;
   onQuickPrompt: (prompt: string, refUrl: string, mode: 'find' | 'auto-create') => void;
+  onUrlAction: (
+    url: string,
+    prompt: string,
+    action: 'save-idea' | 'find-similar' | 'create-big-idea'
+  ) => void;
   onSelectAgentToChat: (agentId: AgentId) => void;
   onSaveReference: (ref: ReferenceItem) => void;
   onDeleteReference: (id: string) => void;
   onAddRefToProject: (ref: ReferenceItem) => void;
+  currentMember?: MemberAccount | null;
 }
 
 type CatalogFilterTab = 'ALL' | 'PROJECTS' | 'REFERENCES' | 'COMMUNITY';
@@ -54,10 +64,12 @@ export const LandingHomePage: React.FC<LandingHomePageProps> = ({
   communityPosts,
   onNavigate,
   onQuickPrompt,
+  onUrlAction,
   onSelectAgentToChat,
   onSaveReference,
   onDeleteReference,
   onAddRefToProject,
+  currentMember,
 }) => {
   const [promptInput, setPromptInput] = useState('');
   const [refUrlInput, setRefUrlInput] = useState('');
@@ -244,6 +256,46 @@ export const LandingHomePage: React.FC<LandingHomePageProps> = ({
               <p className="text-sm sm:text-base lg:text-lg text-[#333333] dark:text-neutral-300 max-w-xl">
                 วันนี้อยากสร้างสรรค์โชว์อะไร ให้ CreAkA ช่วยคิด — ค้นหา จัดเก็บ ติดตามสถานะงาน และแปลง Reference เป็นงานแสดงต้นแบบที่ชัดเจน
               </p>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                {currentMember ? (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('member')}
+                    className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-mono border border-[#101010] dark:border-neutral-700 bg-[#F0F0F0] dark:bg-neutral-900 hover:border-[#FF4026]"
+                  >
+                    <UserCheck className="w-3.5 h-3.5 text-[#FF4026]" />
+                    <span>
+                      สมาชิก: {currentMember.stageName || currentMember.fullName} ({currentMember.creativeRole})
+                    </span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('member')}
+                    className="inline-flex items-center gap-2 px-4 py-2 text-xs font-mono font-bold border border-[#101010] dark:border-neutral-700 hover:bg-[#101010] hover:text-white dark:hover:bg-white dark:hover:text-[#101010] transition-colors"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-[#FF4026]" />
+                    <span>สมัครสมาชิก / เข้าสู่ระบบ</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onNavigate('admin')}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-mono font-bold border border-[#FF4026] text-[#FF4026] hover:bg-[#FF4026] hover:text-white transition-colors"
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>ADMIN LOGIN</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('consultation')}
+                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-mono font-bold bg-[#101010] text-white hover:bg-[#FF4026] transition-colors"
+                >
+                  <MessageSquareLock className="w-3.5 h-3.5 text-[#FF4026]" />
+                  <span>ปรึกษาส่วนตัว (PAID)</span>
+                </button>
+              </div>
             </div>
 
             {/* Minimal AI Prompt Box */}
@@ -286,7 +338,7 @@ export const LandingHomePage: React.FC<LandingHomePageProps> = ({
                     type="url"
                     value={refUrlInput}
                     onChange={(e) => setRefUrlInput(e.target.value)}
-                    placeholder="วาง Reference URL (YouTube / IG / Pinterest)"
+                    placeholder="วาง URL เพื่อเก็บเป็นไอเดีย / หา / สร้าง Big Idea"
                     className="w-full text-xs bg-transparent text-[#101010] dark:text-white focus:outline-none"
                   />
                 </div>
@@ -299,34 +351,79 @@ export const LandingHomePage: React.FC<LandingHomePageProps> = ({
                 </label>
               </div>
 
+              {refUrlInput.trim() && (
+                <div className="flex flex-wrap items-center gap-2 p-2.5 bg-[#F0F0F0]/70 dark:bg-neutral-900 border border-[#D9D9D9] dark:border-neutral-800 text-[11px] font-mono">
+                  <span className="text-[#FF4026] font-bold">URL DETECTED:</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUrlAction(refUrlInput.trim(), promptInput.trim(), 'save-idea')
+                    }
+                    className="px-2.5 py-1 border border-[#101010] dark:border-neutral-600 bg-white dark:bg-neutral-950 hover:bg-[#101010] hover:text-white transition-colors"
+                  >
+                    เก็บ URL เป็นไอเดีย
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUrlAction(refUrlInput.trim(), promptInput.trim(), 'find-similar')
+                    }
+                    className="px-2.5 py-1 border border-[#101010] dark:border-neutral-600 bg-white dark:bg-neutral-950 hover:bg-[#101010] hover:text-white transition-colors"
+                  >
+                    หาไอเดียคล้ายกัน
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUrlAction(refUrlInput.trim(), promptInput.trim(), 'create-big-idea')
+                    }
+                    className="px-2.5 py-1 bg-[#FF4026] text-white font-bold hover:bg-[#101010] transition-colors"
+                  >
+                    สร้าง BIG IDEA จาก URL นี้ →
+                  </button>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    onQuickPrompt(
-                      promptInput.trim() ||
-                        'อยากสร้างโชว์เปิดตัวศิลปินชายแนวลูกทุ่งหมอลำผสม K-Pop ความยาว 5 นาที โดยมีความเป็นไทยร่วมสมัยและใช้เทคโนโลยี Visual บนเวที',
-                      refUrlInput.trim(),
-                      'auto-create'
-                    )
-                  }
+                  onClick={() => {
+                    if (refUrlInput.trim()) {
+                      onUrlAction(refUrlInput.trim(), promptInput.trim(), 'create-big-idea');
+                    } else {
+                      onQuickPrompt(
+                        promptInput.trim() ||
+                          'อยากสร้างโชว์เปิดตัวศิลปินชายแนวลูกทุ่งหมอลำผสม K-Pop ความยาว 5 นาที โดยมีความเป็นไทยร่วมสมัยและใช้เทคโนโลยี Visual บนเวที',
+                        '',
+                        'auto-create'
+                      );
+                    }
+                  }}
                   className="inline-flex items-center justify-center gap-2 px-5 sm:px-6 py-3 text-xs font-bold tracking-wider bg-[#FF4026] text-white hover:bg-[#101010] transition-colors whitespace-nowrap flex-1 sm:flex-initial"
                 >
-                  <span>START CREATING</span>
+                  <span>
+                    {refUrlInput.trim() ? 'สร้าง BIG IDEA จาก URL' : 'START CREATING'}
+                  </span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() =>
-                    onQuickPrompt(
-                      promptInput.trim() || activeProject?.brief.creativeObjective || '',
-                      refUrlInput.trim(),
-                      'find'
-                    )
-                  }
+                  onClick={() => {
+                    if (refUrlInput.trim()) {
+                      onUrlAction(refUrlInput.trim(), promptInput.trim(), 'find-similar');
+                    } else {
+                      onQuickPrompt(
+                        promptInput.trim() || activeProject?.brief.creativeObjective || '',
+                        '',
+                        'find'
+                      );
+                    }
+                  }}
                   className="inline-flex items-center justify-center gap-2 px-4 py-3 text-xs font-semibold border border-[#101010] dark:border-neutral-700 text-[#101010] dark:text-white hover:bg-[#F0F0F0] dark:hover:bg-neutral-900 transition-colors whitespace-nowrap flex-1 sm:flex-initial"
                 >
-                  <span>FIND REFERENCES ONLY</span>
+                  <span>
+                    {refUrlInput.trim() ? 'FIND SIMILAR IDEAS' : 'FIND REFERENCES ONLY'}
+                  </span>
                 </button>
               </div>
             </div>

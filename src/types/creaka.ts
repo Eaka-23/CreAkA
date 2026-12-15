@@ -1,5 +1,7 @@
 export type PageId =
   | 'home'
+  | 'member'
+  | 'consultation'
   | 'dna'
   | 'explore'
   | 'collection'
@@ -10,6 +12,90 @@ export type PageId =
   | 'portfolio'
   | 'settings'
   | 'admin';
+
+export interface ConsultationPackage {
+  id: string;
+  title: string;
+  subtitle: string;
+  durationMinutes: number;
+  priceThb: number;
+  deliverables: string[];
+}
+
+export interface ConsultationMessage {
+  id: string;
+  senderRole: 'member' | 'consultant';
+  senderName: string;
+  text: string;
+  createdAt: string;
+}
+
+export type ConsultationStatus =
+  | 'PENDING_PAYMENT'
+  | 'AWAITING_VERIFICATION'
+  | 'CONFIRMED'
+  | 'IN_SESSION'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type ConsultationPaymentStatus =
+  | 'UNPAID'
+  | 'SLIP_SUBMITTED'
+  | 'PAID'
+  | 'REFUNDED';
+
+export interface PrivateConsultation {
+  id: string;
+  bookingCode: string;
+  ownerUid: string;
+  memberName: string;
+  memberEmail: string;
+  memberPhone: string;
+  packageId: string;
+  packageTitle: string;
+  durationMinutes: number;
+  amountThb: number;
+  projectId: string;
+  projectTitle: string;
+  topic: string;
+  confidentialBrief: string;
+  preferredDate: string;
+  preferredTimeSlot: string;
+  channel: 'Video Call (Private Room)' | 'On-site Studio' | 'Private Text Advisory';
+  ndaAccepted: boolean;
+  paymentMethod: 'PROMPTPAY_SLIP' | 'STRIPE_CARD';
+  paymentStatus: ConsultationPaymentStatus;
+  paymentSlipRef: string;
+  paymentSubmittedAt: string;
+  paymentVerifiedAt: string;
+  status: ConsultationStatus;
+  consultantName: string;
+  meetingUrl: string;
+  consultantNotes: string;
+  messages: ConsultationMessage[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MemberAccount {
+  uid: string;
+  fullName: string;
+  nickname: string;
+  stageName: string;
+  email: string;
+  phone: string;
+  organization: string;
+  creativeRole: string;
+  userSegments: string[];
+  favoriteMusicGenres: string;
+  acquisitionSource: string;
+  privacyAcknowledged: boolean;
+  aiAnalysisConsent: boolean;
+  marketingConsent: boolean;
+  communityConsent: boolean;
+  registrationDate: string;
+  lastActiveDate: string;
+}
 
 export type AgentId =
   | 'master'

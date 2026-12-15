@@ -7,9 +7,11 @@ import {
   KeyRound,
   Loader2,
   Lock,
+  MessageSquareLock,
   Moon,
   Plus,
   RefreshCw,
+  Send,
   ShieldCheck,
   Sun,
   Trash2,
@@ -28,6 +30,8 @@ import type {
   CreativeDnaProfile,
   LeadRecord,
   LeadStatus,
+  MemberAccount,
+  PrivateConsultation,
   ProjectBrief,
   ReferenceItem,
   SearchLogRecord,
@@ -58,6 +62,7 @@ interface AdminLeadIntelligencePageProps {
   onAddLead: (lead: LeadRecord) => void;
   onUpdateLead: (uid: string, patch: Partial<LeadRecord>) => void;
   onDeleteLead: (uid: string) => void;
+  onSyncServerMembers?: (members: MemberAccount[]) => void;
 }
 
 const PROJECT_STATUSES: ShowProject['status'][] = [
@@ -76,86 +81,15 @@ const ANALYSIS_STATUSES: ReferenceItem['analysisStatus'][] = [
   'ACCESS_UNAVAILABLE',
 ];
 
-export const AdminLeadIntelligencePage: React.FC<AdminLeadIntelligencePageProps> = ({
-  adminToken,
-  onAdminLoginSuccess,
-  onAdminLogout,
-  isDemoMode,
-  leads,
-  profiles,
-  projects,
-  references,
-  agentRuns,
-  searchLogs,
-  onCreateProject,
-  onUpdateProject,
-  onDeleteProject,
-  onSaveReference,
-  onDeleteReference,
-  onAddLead,
-  onUpdateLead,
-  onDeleteLead,
-}) => {
-  // Server-Verified Admin Auth State
+export const AdminAuthPanel: React.FC<{
+  onAdminLoginSuccess: (token: string) => void;
+  compact?: boolean;
+}> = ({ onAdminLoginSuccess, compact = false }) => {
   const [authMode, setAuthMode] = useState<'loading' | 'unclaimed' | 'claimed' | 'env'>('loading');
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-
-  // Admin Console Tabs & Filters
-  const [adminTab, setAdminTab] = useState<
-    'overview' | 'projects' | 'references' | 'leads' | 'dna' | 'agents' | 'consent' | 'export' | 'sheets'
-  >('projects');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [sourceFilter, setSourceFilter] = useState<string>('ALL');
-  const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
-  const [page, setPage] = useState(1);
-  const pageSize = 10;
-
-  // Export state
-  const [isExporting, setIsExporting] = useState(false);
-  const [exportError, setExportError] = useState<string | null>(null);
-  const [confirmExportScope, setConfirmExportScope] = useState<string | null>(null);
-
-  // Project Add / Edit state
-  const [projectStatusFilter, setProjectStatusFilter] = useState<string>('ALL');
-  const [projectSearch, setProjectSearch] = useState('');
-  const [showAddProject, setShowAddProject] = useState(false);
-  const [newProjName, setNewProjName] = useState('');
-  const [newProjType, setNewProjType] = useState('Artist Debut / Creative Show');
-  const [newProjArtist, setNewProjArtist] = useState('');
-  const [newProjStatus, setNewProjStatus] = useState<ShowProject['status']>('DRAFT');
-  const [newProjDuration, setNewProjDuration] = useState('5 นาที');
-  const [newProjBudget, setNewProjBudget] = useState('');
-  const [newProjObjective, setNewProjObjective] = useState('');
-  const [newProjNote, setNewProjNote] = useState('');
-  const [editingProject, setEditingProject] = useState<ShowProject | null>(null);
-  const [confirmDeleteProjId, setConfirmDeleteProjId] = useState<string | null>(null);
-
-  // Reference Add / Edit state
-  const [refSearch, setRefSearch] = useState('');
-  const [showAddRef, setShowAddRef] = useState(false);
-  const [newRefTitle, setNewRefTitle] = useState('');
-  const [newRefPlatform, setNewRefPlatform] = useState('YouTube');
-  const [newRefCategory, setNewRefCategory] = useState('Stage');
-  const [newRefUrl, setNewRefUrl] = useState('');
-  const [newRefCollection, setNewRefCollection] = useState('ADMIN CURATED');
-  const [newRefNotes, setNewRefNotes] = useState('');
-  const [editingRef, setEditingRef] = useState<ReferenceItem | null>(null);
-
-  // Lead Add / Edit state
-  const [showAddLead, setShowAddLead] = useState(false);
-  const [newLeadName, setNewLeadName] = useState('');
-  const [newLeadStage, setNewLeadStage] = useState('');
-  const [newLeadEmail, setNewLeadEmail] = useState('');
-  const [newLeadPhone, setNewLeadPhone] = useState('');
-  const [newLeadSegment, setNewLeadSegment] = useState('Creative Show');
-  const [newLeadSource, setNewLeadSource] = useState('Direct Website');
-  const [newLeadStatus, setNewLeadStatus] = useState<LeadStatus>('NEW LEAD');
-  const [newLeadNotes, setNewLeadNotes] = useState('');
-  const [editingLead, setEditingLead] = useState<LeadRecord | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -170,13 +104,11 @@ export const AdminLeadIntelligencePage: React.FC<AdminLeadIntelligencePageProps>
         if (active) setAuthMode('claimed');
       }
     };
-    if (!adminToken) {
-      void checkStatus();
-    }
+    void checkStatus();
     return () => {
       active = false;
     };
-  }, [adminToken]);
+  }, []);
 
   const handleClaimAdminPassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -238,106 +170,315 @@ export const AdminLeadIntelligencePage: React.FC<AdminLeadIntelligencePageProps>
     }
   };
 
+  return (
+    <div
+      className={
+        compact
+          ? 'space-y-4'
+          : 'max-w-lg mx-auto px-4 sm:px-6 py-12 sm:py-20'
+      }
+    >
+      <div
+        className={
+          compact
+            ? 'space-y-5'
+            : 'border-2 border-[#101010] dark:border-neutral-700 bg-white dark:bg-neutral-950 p-6 sm:p-8 space-y-6'
+        }
+      >
+        <div className="space-y-2 border-b border-[#D9D9D9] dark:border-neutral-800 pb-4">
+          <div className="flex items-center gap-2 font-mono text-xs text-[#FF4026]">
+            <KeyRound className="w-4 h-4" />
+            <span>ADMIN ACCESS CONTROL · SERVER VERIFIED</span>
+          </div>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
+            {authMode === 'unclaimed' ? 'INITIALIZE ADMIN.' : 'ADMIN LOGIN.'}
+          </h2>
+          <p className="text-xs text-[#333333] dark:text-neutral-300 leading-relaxed">
+            {authMode === 'unclaimed'
+              ? 'ตั้งค่ารหัสผ่าน Admin ครั้งแรกบนเซิร์ฟเวอร์ (เช่น รหัสผ่านผู้ดูแลระบบของคุณ) เพื่อเปิดใช้งานระบบจัดการสถานะและเพิ่ม/แก้ไขข้อมูล'
+              : 'กรอกรหัสผ่านผู้ดูแลระบบเพื่อเข้าจัดการสถานะงาน เพิ่ม/แก้ไขรายการ และส่งออกฐานข้อมูล Excel'}
+          </p>
+        </div>
+
+        {authError && (
+          <div
+            role="alert"
+            className="border border-[#FF4026] bg-red-50/50 dark:bg-red-950/20 p-3 text-xs flex items-center gap-2"
+          >
+            <AlertCircle className="w-4 h-4 text-[#FF4026] shrink-0" />
+            <span>{authError}</span>
+          </div>
+        )}
+
+        {authMode === 'loading' ? (
+          <div className="py-8 flex items-center justify-center gap-2 text-xs font-mono">
+            <Loader2 className="w-4 h-4 animate-spin text-[#FF4026]" />
+            <span>CHECKING SERVER ADMIN STATUS...</span>
+          </div>
+        ) : authMode === 'unclaimed' ? (
+          <form onSubmit={handleClaimAdminPassword} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-mono text-[#808080] mb-1">
+                SET ADMIN PASSWORD *
+              </label>
+              <input
+                type="password"
+                required
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                placeholder="กำหนดรหัสผ่านผู้ดูแลระบบ (อย่างน้อย 4 ตัวอักษร)"
+                className="w-full px-3 py-2.5 border border-[#101010] dark:border-neutral-700 bg-transparent focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block font-mono text-[#808080] mb-1">
+                CONFIRM PASSWORD *
+              </label>
+              <input
+                type="password"
+                required
+                value={confirmPasswordInput}
+                onChange={(e) => setConfirmPasswordInput(e.target.value)}
+                placeholder="ยืนยันรหัสผ่านอีกครั้ง"
+                className="w-full px-3 py-2.5 border border-[#101010] dark:border-neutral-700 bg-transparent focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={authBusy}
+              className="w-full py-3 font-mono font-bold bg-[#FF4026] text-white hover:bg-[#101010] transition-colors inline-flex items-center justify-center gap-2"
+            >
+              {authBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
+              <span>CLAIM ADMIN &amp; ENTER CONSOLE</span>
+            </button>
+          </form>
+        ) : (
+          <form onSubmit={handleLoginSubmit} className="space-y-4 text-xs">
+            <div>
+              <label className="block font-mono text-[#808080] mb-1">
+                ADMIN PASSWORD *
+              </label>
+              <input
+                type="password"
+                required
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                placeholder="กรอกรหัสผ่านผู้ดูแลระบบ..."
+                className="w-full px-3 py-2.5 border border-[#101010] dark:border-neutral-700 bg-transparent focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={authBusy}
+              className="w-full py-3 font-mono font-bold bg-[#101010] text-white hover:bg-[#FF4026] transition-colors inline-flex items-center justify-center gap-2"
+            >
+              {authBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
+              <span>UNLOCK ADMIN SYSTEM</span>
+            </button>
+          </form>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export const AdminLeadIntelligencePage: React.FC<AdminLeadIntelligencePageProps> = ({
+  adminToken,
+  onAdminLoginSuccess,
+  onAdminLogout,
+  isDemoMode,
+  leads,
+  profiles,
+  projects,
+  references,
+  agentRuns,
+  searchLogs,
+  onCreateProject,
+  onUpdateProject,
+  onDeleteProject,
+  onSaveReference,
+  onDeleteReference,
+  onAddLead,
+  onUpdateLead,
+  onDeleteLead,
+  onSyncServerMembers,
+}) => {
+
+  // Admin Console Tabs & Filters
+  const [adminTab, setAdminTab] = useState<
+    | 'overview'
+    | 'projects'
+    | 'references'
+    | 'leads'
+    | 'dna'
+    | 'agents'
+    | 'consent'
+    | 'export'
+    | 'sheets'
+    | 'consultations'
+  >('projects');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const [sourceFilter, setSourceFilter] = useState<string>('ALL');
+  const [selectedLeadIds, setSelectedLeadIds] = useState<string[]>([]);
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
+
+  // Export state
+  const [isExporting, setIsExporting] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [confirmExportScope, setConfirmExportScope] = useState<string | null>(null);
+
+  // Project Add / Edit state
+  const [projectStatusFilter, setProjectStatusFilter] = useState<string>('ALL');
+  const [projectSearch, setProjectSearch] = useState('');
+  const [showAddProject, setShowAddProject] = useState(false);
+  const [newProjName, setNewProjName] = useState('');
+  const [newProjType, setNewProjType] = useState('Artist Debut / Creative Show');
+  const [newProjArtist, setNewProjArtist] = useState('');
+  const [newProjStatus, setNewProjStatus] = useState<ShowProject['status']>('DRAFT');
+  const [newProjDuration, setNewProjDuration] = useState('5 นาที');
+  const [newProjBudget, setNewProjBudget] = useState('');
+  const [newProjObjective, setNewProjObjective] = useState('');
+  const [newProjNote, setNewProjNote] = useState('');
+  const [editingProject, setEditingProject] = useState<ShowProject | null>(null);
+  const [confirmDeleteProjId, setConfirmDeleteProjId] = useState<string | null>(null);
+
+  // Reference Add / Edit state
+  const [refSearch, setRefSearch] = useState('');
+  const [showAddRef, setShowAddRef] = useState(false);
+  const [newRefTitle, setNewRefTitle] = useState('');
+  const [newRefPlatform, setNewRefPlatform] = useState('YouTube');
+  const [newRefCategory, setNewRefCategory] = useState('Stage');
+  const [newRefUrl, setNewRefUrl] = useState('');
+  const [newRefCollection, setNewRefCollection] = useState('ADMIN CURATED');
+  const [newRefNotes, setNewRefNotes] = useState('');
+  const [editingRef, setEditingRef] = useState<ReferenceItem | null>(null);
+
+  // Lead Add / Edit state
+  const [showAddLead, setShowAddLead] = useState(false);
+  const [newLeadName, setNewLeadName] = useState('');
+  const [newLeadStage, setNewLeadStage] = useState('');
+  const [newLeadEmail, setNewLeadEmail] = useState('');
+  const [newLeadPhone, setNewLeadPhone] = useState('');
+  const [newLeadSegment, setNewLeadSegment] = useState('Creative Show');
+  const [newLeadSource, setNewLeadSource] = useState('Direct Website');
+  const [newLeadStatus, setNewLeadStatus] = useState<LeadStatus>('NEW LEAD');
+  const [newLeadNotes, setNewLeadNotes] = useState('');
+  const [editingLead, setEditingLead] = useState<LeadRecord | null>(null);
+
+  // Paid Private Consultations Admin state
+  const [consultations, setConsultations] = useState<PrivateConsultation[]>([]);
+  const [consultBusyId, setConsultBusyId] = useState<string | null>(null);
+  const [consultError, setConsultError] = useState<string | null>(null);
+  const [consultReplies, setConsultReplies] = useState<Record<string, string>>({});
+  const [consultMeetingDrafts, setConsultMeetingDrafts] = useState<Record<string, string>>({});
+  const [consultNoteDrafts, setConsultNoteDrafts] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!adminToken || !onSyncServerMembers) return;
+    let active = true;
+    const syncMembers = async () => {
+      try {
+        const resp = await fetch('/api/admin/members', {
+          headers: { Authorization: `Bearer ${adminToken}` },
+        });
+        if (!resp.ok) return;
+        const data = (await resp.json()) as { members?: MemberAccount[] };
+        if (active && Array.isArray(data.members) && data.members.length > 0) {
+          onSyncServerMembers(data.members);
+        }
+      } catch {
+        // Ignore transient fetch errors
+      }
+    };
+    void syncMembers();
+    return () => {
+      active = false;
+    };
+  }, [adminToken, onSyncServerMembers]);
+
+  const loadAdminConsultations = async (token: string) => {
+    try {
+      const resp = await fetch('/api/admin/consultations', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!resp.ok) return;
+      const data = (await resp.json()) as { consultations?: PrivateConsultation[] };
+      setConsultations(data.consultations || []);
+    } catch {
+      // Ignore
+    }
+  };
+
+  useEffect(() => {
+    if (!adminToken) return;
+    void loadAdminConsultations(adminToken);
+  }, [adminToken]);
+
+  const handleAdminUpdateConsultation = async (
+    id: string,
+    patch: Partial<{
+      paymentStatus: PrivateConsultation['paymentStatus'];
+      status: PrivateConsultation['status'];
+      consultantName: string;
+      meetingUrl: string;
+      consultantNotes: string;
+    }>
+  ) => {
+    if (!adminToken) return;
+    setConsultBusyId(id);
+    setConsultError(null);
+    try {
+      const resp = await fetch(`/api/admin/consultations/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify(patch),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'อัปเดตสถานะการปรึกษาไม่สำเร็จ');
+      const updated = data.consultation as PrivateConsultation;
+      setConsultations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+    } catch (err) {
+      setConsultError(err instanceof Error ? err.message : 'เกิดข้อผิดพลาด');
+    } finally {
+      setConsultBusyId(null);
+    }
+  };
+
+  const handleAdminReplyConsultation = async (id: string) => {
+    if (!adminToken) return;
+    const text = (consultReplies[id] || '').trim();
+    if (!text) return;
+    setConsultBusyId(`msg-${id}`);
+    setConsultError(null);
+    try {
+      const resp = await fetch(`/api/consultations/${encodeURIComponent(id)}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ text }),
+      });
+      const data = await resp.json();
+      if (!resp.ok) throw new Error(data.error || 'ส่งข้อความตอบกลับไม่สำเร็จ');
+      const updated = data.consultation as PrivateConsultation;
+      setConsultations((prev) => prev.map((c) => (c.id === updated.id ? updated : c)));
+      setConsultReplies((prev) => ({ ...prev, [id]: '' }));
+    } catch (err) {
+      setConsultError(err instanceof Error ? err.message : 'ส่งข้อความไม่สำเร็จ');
+    } finally {
+      setConsultBusyId(null);
+    }
+  };
+
   // Render Admin Authentication Gate if not yet unlocked
   if (!adminToken) {
-    return (
-      <div className="max-w-lg mx-auto px-4 sm:px-6 py-12 sm:py-20">
-        <div className="border-2 border-[#101010] dark:border-neutral-700 bg-white dark:bg-neutral-950 p-6 sm:p-8 space-y-6">
-          <div className="space-y-2 border-b border-[#D9D9D9] dark:border-neutral-800 pb-4">
-            <div className="flex items-center gap-2 font-mono text-xs text-[#FF4026]">
-              <KeyRound className="w-4 h-4" />
-              <span>ADMIN ACCESS CONTROL · SERVER VERIFIED</span>
-            </div>
-            <h1 className="font-display text-3xl sm:text-4xl font-bold tracking-tight">
-              {authMode === 'unclaimed' ? 'INITIALIZE ADMIN.' : 'ADMIN LOGIN.'}
-            </h1>
-            <p className="text-xs text-[#333333] dark:text-neutral-300 leading-relaxed">
-              {authMode === 'unclaimed'
-                ? 'ยังไม่มีการตั้งรหัสผ่าน Admin บนเซิร์ฟเวอร์ กรุณากำหนดรหัสผ่านผู้ดูแลระบบครั้งแรกเพื่อเปิดใช้งานระบบจัดการสถานะและเพิ่ม/แก้ไขข้อมูล'
-                : 'กรอกรหัสผ่านผู้ดูแลระบบเพื่อเข้าจัดการสถานะงาน เพิ่ม/แก้ไขรายการ และส่งออกฐานข้อมูล Excel'}
-            </p>
-          </div>
-
-          {authError && (
-            <div
-              role="alert"
-              className="border border-[#FF4026] bg-red-50/50 dark:bg-red-950/20 p-3 text-xs flex items-center gap-2"
-            >
-              <AlertCircle className="w-4 h-4 text-[#FF4026] shrink-0" />
-              <span>{authError}</span>
-            </div>
-          )}
-
-          {authMode === 'loading' ? (
-            <div className="py-8 flex items-center justify-center gap-2 text-xs font-mono">
-              <Loader2 className="w-4 h-4 animate-spin text-[#FF4026]" />
-              <span>CHECKING SERVER ADMIN STATUS...</span>
-            </div>
-          ) : authMode === 'unclaimed' ? (
-            <form onSubmit={handleClaimAdminPassword} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-mono text-[#808080] mb-1">
-                  SET ADMIN PASSWORD *
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
-                  placeholder="กำหนดรหัสผ่าน (อย่างน้อย 4 ตัวอักษร)"
-                  className="w-full px-3 py-2.5 border border-[#101010] dark:border-neutral-700 bg-transparent focus:outline-none"
-                />
-              </div>
-              <div>
-                <label className="block font-mono text-[#808080] mb-1">
-                  CONFIRM PASSWORD *
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={confirmPasswordInput}
-                  onChange={(e) => setConfirmPasswordInput(e.target.value)}
-                  placeholder="ยืนยันรหัสผ่านอีกครั้ง"
-                  className="w-full px-3 py-2.5 border border-[#101010] dark:border-neutral-700 bg-transparent focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={authBusy}
-                className="w-full py-3 font-mono font-bold bg-[#FF4026] text-white hover:bg-[#101010] transition-colors inline-flex items-center justify-center gap-2"
-              >
-                {authBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-                <span>CLAIM ADMIN &amp; ENTER CONSOLE</span>
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={handleLoginSubmit} className="space-y-4 text-xs">
-              <div>
-                <label className="block font-mono text-[#808080] mb-1">
-                  ADMIN PASSWORD *
-                </label>
-                <input
-                  type="password"
-                  required
-                  value={passwordInput}
-                  onChange={(e) => setPasswordInput(e.target.value)}
-                  placeholder="กรอกรหัสผ่านผู้ดูแลระบบ..."
-                  className="w-full px-3 py-2.5 border border-[#101010] dark:border-neutral-700 bg-transparent focus:outline-none"
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={authBusy}
-                className="w-full py-3 font-mono font-bold bg-[#101010] text-white hover:bg-[#FF4026] transition-colors inline-flex items-center justify-center gap-2"
-              >
-                {authBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Lock className="w-4 h-4" />}
-                <span>UNLOCK ADMIN SYSTEM</span>
-              </button>
-            </form>
-          )}
-        </div>
-      </div>
-    );
+    return <AdminAuthPanel onAdminLoginSuccess={onAdminLoginSuccess} />;
   }
 
   // Filtered collections
@@ -812,6 +953,10 @@ export const AdminLeadIntelligencePage: React.FC<AdminLeadIntelligencePageProps>
           { id: 'consent' as const, label: '07 — CONSENT' },
           { id: 'export' as const, label: '08 — EXPORT' },
           { id: 'sheets' as const, label: '09 — GOOGLE SHEETS SYNC' },
+          {
+            id: 'consultations' as const,
+            label: `10 — PRIVATE CONSULTATIONS (${consultations.length})`,
+          },
         ].map((t) => (
           <button
             key={t.id}
@@ -1959,6 +2104,219 @@ export const AdminLeadIntelligencePage: React.FC<AdminLeadIntelligencePageProps>
             onCreateProject(brief, dnaId, status, 'Imported from Google Sheets')
           }
         />
+      )}
+
+      {/* 10 PAID PRIVATE CONSULTATIONS & PAYMENT VERIFICATION */}
+      {adminTab === 'consultations' && (
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#D9D9D9] dark:border-neutral-800 pb-3">
+            <div>
+              <p className="font-mono text-xs font-bold text-[#FF4026] flex items-center gap-1.5">
+                <MessageSquareLock className="w-4 h-4" />
+                <span>PAID PRIVATE CONSULTATIONS &amp; PAYMENT VERIFICATION</span>
+              </p>
+              <p className="text-xs text-[#808080] mt-1">
+                ตรวจสอบสลิป/ยอดชำระ อนุมัติเปิดห้องปรึกษาส่วนตัว แนบลิงก์ประชุม และตอบกลับลูกค้าแบบ 1-on-1
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => adminToken && loadAdminConsultations(adminToken)}
+              className="px-3 py-1.5 text-xs font-mono border border-[#101010] dark:border-neutral-700 inline-flex items-center gap-1.5"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>REFRESH</span>
+            </button>
+          </div>
+
+          {consultError && (
+            <div role="alert" className="border border-[#FF4026] p-3 text-xs flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 text-[#FF4026]" />
+              <span>{consultError}</span>
+            </div>
+          )}
+
+          {consultations.length === 0 ? (
+            <div className="border border-dashed border-[#D9D9D9] p-10 text-center text-xs text-[#808080]">
+              ยังไม่มีคำขอปรึกษาส่วนตัวในระบบ
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {consultations.map((c) => (
+                <div
+                  key={c.id}
+                  className="border border-[#101010] dark:border-neutral-800 p-5 space-y-4 bg-white dark:bg-neutral-950 text-xs"
+                >
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-[#D9D9D9] dark:border-neutral-800 pb-3">
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                        <span className="font-bold text-[#FF4026]">{c.bookingCode}</span>
+                        <span className="px-2 py-0.5 border border-[#101010] dark:border-neutral-600">
+                          {c.status}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 border font-bold ${
+                            c.paymentStatus === 'PAID'
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'border-[#FF4026] text-[#FF4026]'
+                          }`}
+                        >
+                          PAYMENT: {c.paymentStatus}
+                        </span>
+                      </div>
+                      <h3 className="font-display text-lg font-bold">{c.topic}</h3>
+                      <p className="text-[#808080]">
+                        {c.memberName} ({c.memberEmail}) · {c.packageTitle} ·{' '}
+                        <strong>฿{c.amountThb.toLocaleString()}</strong> · {c.preferredDate}{' '}
+                        {c.preferredTimeSlot}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 shrink-0">
+                      {c.paymentStatus !== 'PAID' && (
+                        <button
+                          type="button"
+                          disabled={consultBusyId === c.id}
+                          onClick={() =>
+                            handleAdminUpdateConsultation(c.id, {
+                              paymentStatus: 'PAID',
+                              status: 'CONFIRMED',
+                            })
+                          }
+                          className="px-4 py-2 font-mono font-bold bg-emerald-600 text-white hover:bg-[#101010] transition-colors"
+                        >
+                          {consultBusyId === c.id
+                            ? 'VERIFYING...'
+                            : 'VERIFY PAYMENT & UNLOCK ROOM ✓'}
+                        </button>
+                      )}
+                      <select
+                        value={c.status}
+                        onChange={(e) =>
+                          handleAdminUpdateConsultation(c.id, {
+                            status: e.target.value as PrivateConsultation['status'],
+                          })
+                        }
+                        className="px-2.5 py-2 border border-[#101010] dark:border-neutral-700 bg-white dark:bg-neutral-950 font-mono"
+                      >
+                        {[
+                          'PENDING_PAYMENT',
+                          'AWAITING_VERIFICATION',
+                          'CONFIRMED',
+                          'IN_SESSION',
+                          'COMPLETED',
+                          'CANCELLED',
+                        ].map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-2">
+                      <p>
+                        <strong>Confidential Brief:</strong> {c.confidentialBrief}
+                      </p>
+                      <p className="font-mono text-[11px] text-[#333333] dark:text-neutral-300">
+                        Slip / Payment Ref: {c.paymentSlipRef || '(ยังไม่มีหลักฐานที่ส่งเข้ามา)'}
+                      </p>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex gap-2">
+                        <input
+                          type="url"
+                          value={consultMeetingDrafts[c.id] ?? c.meetingUrl}
+                          onChange={(e) =>
+                            setConsultMeetingDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))
+                          }
+                          placeholder="Private Meeting URL (https://meet.google.com/...)"
+                          className="flex-1 px-2.5 py-1.5 border border-[#D9D9D9] bg-transparent"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleAdminUpdateConsultation(c.id, {
+                              meetingUrl: consultMeetingDrafts[c.id] ?? c.meetingUrl,
+                            })
+                          }
+                          className="px-3 py-1.5 font-mono border border-[#101010] hover:bg-[#101010] hover:text-white"
+                        >
+                          SAVE URL
+                        </button>
+                      </div>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={consultNoteDrafts[c.id] ?? c.consultantNotes}
+                          onChange={(e) =>
+                            setConsultNoteDrafts((prev) => ({ ...prev, [c.id]: e.target.value }))
+                          }
+                          placeholder="Private Director Advice / Summary Notes..."
+                          className="flex-1 px-2.5 py-1.5 border border-[#D9D9D9] bg-transparent"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleAdminUpdateConsultation(c.id, {
+                              consultantNotes: consultNoteDrafts[c.id] ?? c.consultantNotes,
+                            })
+                          }
+                          className="px-3 py-1.5 font-mono border border-[#101010] hover:bg-[#101010] hover:text-white"
+                        >
+                          SAVE NOTE
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Admin Private Reply Box */}
+                  <div className="border-t border-[#D9D9D9] dark:border-neutral-800 pt-3 space-y-2">
+                    {c.messages.length > 0 && (
+                      <div className="max-h-36 overflow-y-auto space-y-1.5 bg-[#F0F0F0]/50 dark:bg-neutral-900 p-2.5">
+                        {c.messages.map((m) => (
+                          <p key={m.id} className="text-[11px]">
+                            <strong
+                              className={
+                                m.senderRole === 'consultant' ? 'text-[#FF4026]' : 'text-[#101010] dark:text-white'
+                              }
+                            >
+                              {m.senderName}:
+                            </strong>{' '}
+                            {m.text}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        value={consultReplies[c.id] || ''}
+                        onChange={(e) =>
+                          setConsultReplies((prev) => ({ ...prev, [c.id]: e.target.value }))
+                        }
+                        placeholder="ตอบกลับสมาชิกแบบส่วนตัวในห้องนี้..."
+                        className="flex-1 px-3 py-1.5 border border-[#D9D9D9] bg-transparent"
+                      />
+                      <button
+                        type="button"
+                        disabled={consultBusyId === `msg-${c.id}`}
+                        onClick={() => handleAdminReplyConsultation(c.id)}
+                        className="px-4 py-1.5 font-mono font-bold bg-[#FF4026] text-white inline-flex items-center gap-1"
+                      >
+                        <Send className="w-3 h-3" />
+                        <span>REPLY</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       )}
     </div>
   );

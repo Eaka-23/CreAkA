@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { User } from 'firebase/auth';
 import {
+  KeyRound,
   LayoutGrid,
   Menu,
   Moon,
   Sparkles,
   Sun,
   UserCheck,
+  UserPlus,
   X,
 } from 'lucide-react';
 import {
@@ -37,6 +39,7 @@ import type {
   CommunityPost,
   CreativeDnaProfile,
   LeadRecord,
+  MemberAccount,
   PageId,
   ProjectBrief,
   ReferenceItem,
@@ -44,8 +47,10 @@ import type {
   ShowProject,
 } from './types/creaka';
 import { LandingHomePage } from './components/LandingHomePage';
+import { MemberAuthPage } from './components/MemberAuthPage';
+import { PrivateConsultationPage } from './components/PrivateConsultationPage';
 import { CreativeDnaPage } from './components/CreativeDnaPage';
-import { ExploreRefPage } from './components/ExploreRefPage';
+import { ExploreRefPage, type UrlEngineAction } from './components/ExploreRefPage';
 import { CommunityPage, MyCollectionPage } from './components/CollectionAndCommunityPages';
 import { PortfolioPage, ProjectsPage } from './components/ProjectsAndPortfolioPages';
 import { AiStudioWorkspace } from './components/AiStudioWorkspace';
@@ -85,6 +90,7 @@ function saveLocal<T>(key: string, value: T) {
 }
 
 const FULL_DIRECTORY: Array<{ id: PageId; code: string; label: string; thai: string }> = [
+  { id: 'member', code: '00', label: 'MEMBER', thai: 'สมัครสมาชิก / โปรไฟล์' },
   { id: 'home', code: '01', label: 'HOME', thai: 'หน้าหลัก' },
   { id: 'dna', code: '02', label: 'MY DNA', thai: 'โปรไฟล์ & DNA' },
   { id: 'explore', code: '03', label: 'EXPLORE REF', thai: 'ค้นหาและแปลงเรฟ' },
@@ -95,6 +101,7 @@ const FULL_DIRECTORY: Array<{ id: PageId; code: string; label: string; thai: str
   { id: 'show-design', code: '08', label: 'SHOW DESIGN', thai: 'Concept Book' },
   { id: 'portfolio', code: '09', label: 'MY PORTFOLIO', thai: 'พอร์ตโฟลิโอ' },
   { id: 'settings', code: '10', label: 'SETTINGS', thai: 'ตั้งค่า & API' },
+  { id: 'consultation', code: '11', label: 'PRIVATE CONSULT', thai: 'ปรึกษาส่วนตัว (มีค่าบริการ)' },
 ];
 
 function getInitialUtmParams() {
@@ -316,7 +323,13 @@ function toFirestoreLeadPayloads(lead: LeadRecord, completionPercent: number, in
 }
 
 export default function App() {
-  const [activePage, setActivePage] = useState<PageId>('home');
+  const [activePage, setActivePage] = useState<PageId>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('consultation_id')) return 'consultation';
+    }
+    return 'home';
+  });
   const [menuOpen, setMenuOpen] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -365,9 +378,14 @@ export default function App() {
   const [exploreMode, setExploreMode] = useState<'FIND REF' | 'FIND & THINK' | 'AUTO CREATE'>(
     'FIND & THINK'
   );
+  const [exploreImportUrl, setExploreImportUrl] = useState<string | undefined>(undefined);
+  const [exploreUrlAction, setExploreUrlAction] = useState<UrlEngineAction | undefined>(undefined);
   const [exploreSessionKey, setExploreSessionKey] = useState(0);
   const [studioAgentChat, setStudioAgentChat] = useState<AgentId | 'auto'>('auto');
   const [adminToken, setAdminToken] = useState<string | null>(null);
+  // Member session token stays strictly in React memory (never persisted to localStorage)
+  const [memberToken, setMemberToken] = useState<string | null>(null);
+  const [currentMember, setCurrentMember] = useState<MemberAccount | null>(null);
 
   const utmRef = useRef(getInitialUtmParams());
 
@@ -629,6 +647,12 @@ export default function App() {
   );
 
   const currentLead = useMemo(() => {
+    if (currentMember) {
+      const match = leads.find(
+        (l) => l.uid === currentMember.uid || l.email.toLowerCase() === currentMember.email.toLowerCase()
+      );
+      if (match) return match;
+    }
     if (CLOUD_SYNC_ENABLED && currentUser) {
       return (
         leads.find((l) => l.uid === currentUser.uid) ??
@@ -636,7 +660,7 @@ export default function App() {
       );
     }
     return leads[0];
-  }, [leads, currentUser]);
+  }, [leads, currentUser, currentMember]);
 
   const navigateTo = (page: PageId) => {
     setActivePage(page);
@@ -672,6 +696,208 @@ export default function App() {
     setAgentRuns([]);
     setSearchLogs([]);
   };
+
+  const memberToLeadRecord = useCallback(
+    (member: MemberAccount, status: LeadRecord['leadStatus'] = 'REGISTERED'): LeadRecord => ({
+      uid: member.uid,
+      registrationDate: member.registrationDate,
+      fullName: member.fullName,
+      nickname: member.nickname,
+      stageName: member.stageName,
+      dateOfBirth: '',
+      age: '',
+      email: member.email,
+      phone: member.phone,
+      instagram: '',
+      tiktok: '',
+      facebook: '',
+      youtube: '',
+      education: '',
+      occupation: member.creativeRole,
+      organization: member.organization,
+      agencyOrTeam: member.organization,
+      userSegments: member.userSegments,
+      creativeInterests: ['Show Design'],
+      userNeeds: ['ค้นหา Reference', 'ออกแบบโชว์'],
+      acquisitionSource: member.acquisitionSource || 'Direct Member Signup',
+      utmSource: utmRef.current.utmSource,
+      utmMedium: utmRef.current.utmMedium,
+      utmCampaign: utmRef.current.utmCampaign,
+      utmContent: utmRef.current.utmContent,
+      utmTerm: utmRef.current.utmTerm,
+      leadStatus: status,
+      lastActiveDate: member.lastActiveDate,
+      adminNotes: '',
+      privacyAcknowledged: member.privacyAcknowledged,
+      aiAnalysisConsent: member.aiAnalysisConsent,
+      marketingConsent: member.marketingConsent,
+      communityConsent: member.communityConsent,
+      consentVersion: 'v1.0',
+      consentDate: member.registrationDate,
+      consentUpdatedDate: member.lastActiveDate,
+      consentWithdrawalDate: '',
+    }),
+    []
+  );
+
+  const handleMemberAuthSuccess = (
+    member: MemberAccount,
+    token: string,
+    mode: 'register' | 'login'
+  ) => {
+    setMemberToken(token);
+    setCurrentMember(member);
+
+    const leadStatus: LeadRecord['leadStatus'] = mode === 'register' ? 'REGISTERED' : 'ACTIVE USER';
+    setLeads((prev) => {
+      const idx = prev.findIndex(
+        (l) => l.uid === member.uid || l.email.toLowerCase() === member.email.toLowerCase()
+      );
+      if (idx >= 0) {
+        const updated = [...prev];
+        updated[idx] = {
+          ...updated[idx],
+          ...memberToLeadRecord(member, updated[idx].leadStatus === 'REGISTERED' ? leadStatus : updated[idx].leadStatus),
+          adminNotes: updated[idx].adminNotes,
+        };
+        return updated;
+      }
+      return [memberToLeadRecord(member, leadStatus), ...prev];
+    });
+
+    const existingDna = profiles.find((p) => p.ownerId === member.uid);
+    if (existingDna) {
+      setActiveProfileId(existingDna.id);
+    } else {
+      const newDnaId = `dna-${member.uid}`;
+      const seededDna: CreativeDnaProfile = {
+        id: newDnaId,
+        ownerId: member.uid,
+        profileType: 'creator',
+        title: `${member.stageName || member.fullName} Creative DNA`,
+        whoYouAre: {
+          fullName: member.fullName,
+          nickname: member.nickname,
+          stageName: member.stageName,
+          dateOfBirth: '',
+          age: '',
+          heightCm: '',
+          weightKg: '',
+          phone: member.phone,
+          socialMedia: '',
+          educationOrOccupation: member.creativeRole,
+          organizationOrTeam: member.organization,
+          photoDataUrl: '',
+          creativeRole: member.creativeRole,
+        },
+        whatYouLove: {
+          favoriteMusicGenres: member.favoriteMusicGenres,
+          favoriteArtists: '',
+          creativeInspiration: '',
+          hobbies: '',
+          specialSkills: '',
+          threeWords: ['', '', ''],
+          favoriteColor: '',
+          fashionStyle: '',
+          favoriteShowFormats: '',
+        },
+        whatYouCanDo: {
+          skills: [],
+          uniquePerformanceStyle: '',
+          experienceAndWorks: '',
+          dreamShow: '',
+          portfolioLinks: '',
+        },
+        consent: {
+          privacyAcknowledged: member.privacyAcknowledged,
+          aiAnalysisConsent: member.aiAnalysisConsent,
+          communityPublishConsent: member.communityConsent,
+          updatedAt: member.lastActiveDate,
+        },
+        dnaReport: null,
+        completionPercent: member.favoriteMusicGenres ? 30 : 20,
+        updatedAt: member.lastActiveDate,
+      };
+      setProfiles((prev) => [seededDna, ...prev]);
+      setActiveProfileId(newDnaId);
+    }
+  };
+
+  const handleMemberUpdated = (member: MemberAccount) => {
+    setCurrentMember(member);
+    setLeads((prev) =>
+      prev.map((l) =>
+        l.uid === member.uid || l.email.toLowerCase() === member.email.toLowerCase()
+          ? {
+              ...l,
+              fullName: member.fullName,
+              nickname: member.nickname,
+              stageName: member.stageName,
+              phone: member.phone,
+              organization: member.organization,
+              occupation: member.creativeRole,
+              aiAnalysisConsent: member.aiAnalysisConsent,
+              marketingConsent: member.marketingConsent,
+              communityConsent: member.communityConsent,
+              lastActiveDate: member.lastActiveDate,
+              consentUpdatedDate: member.lastActiveDate,
+            }
+          : l
+      )
+    );
+    setProfiles((prev) =>
+      prev.map((p) =>
+        p.ownerId === member.uid
+          ? {
+              ...p,
+              whoYouAre: {
+                ...p.whoYouAre,
+                fullName: member.fullName,
+                nickname: member.nickname,
+                stageName: member.stageName,
+                phone: member.phone,
+                organizationOrTeam: member.organization,
+                creativeRole: member.creativeRole,
+              },
+              whatYouLove: {
+                ...p.whatYouLove,
+                favoriteMusicGenres: member.favoriteMusicGenres,
+              },
+              consent: {
+                ...p.consent,
+                aiAnalysisConsent: member.aiAnalysisConsent,
+                communityPublishConsent: member.communityConsent,
+                updatedAt: member.lastActiveDate,
+              },
+              updatedAt: member.lastActiveDate,
+            }
+          : p
+      )
+    );
+  };
+
+  const handleMemberLogout = () => {
+    setMemberToken(null);
+    setCurrentMember(null);
+  };
+
+  const handleMergeServerMembers = useCallback(
+    (members: MemberAccount[]) => {
+      setLeads((prev) => {
+        const next = [...prev];
+        for (const m of members) {
+          const existingIdx = next.findIndex(
+            (l) => l.uid === m.uid || l.email.toLowerCase() === m.email.toLowerCase()
+          );
+          if (existingIdx === -1) {
+            next.unshift(memberToLeadRecord(m, 'REGISTERED'));
+          }
+        }
+        return next;
+      });
+    },
+    [memberToLeadRecord]
+  );
 
   // Profile handlers
   const handleSaveProfile = async (updated: CreativeDnaProfile) => {
@@ -1095,7 +1321,7 @@ export default function App() {
               { id: 'explore' as PageId, label: 'EXPLORE' },
               { id: 'projects' as PageId, label: 'PROJECTS' },
               { id: 'studio' as PageId, label: 'AI STUDIO' },
-              { id: 'dna' as PageId, label: 'MY DNA' },
+              { id: 'consultation' as PageId, label: 'PRIVATE CONSULT' },
             ].map((item) => (
               <button
                 key={item.id}
@@ -1158,6 +1384,43 @@ export default function App() {
                 <span>{currentUser.displayName?.split(' ')[0] || 'ACCOUNT'}</span>
               </button>
             )}
+
+            {currentMember ? (
+              <button
+                type="button"
+                onClick={() => navigateTo('member')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-mono border border-[#101010] dark:border-neutral-700 hover:bg-[#F0F0F0] dark:hover:bg-neutral-900 whitespace-nowrap"
+                title={currentMember.email}
+              >
+                <span className="w-2 h-2 bg-[#FF4026]" />
+                <span className="max-w-[100px] truncate">
+                  {currentMember.stageName || currentMember.fullName.split(' ')[0]}
+                </span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigateTo('member')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-mono border border-[#101010] dark:border-neutral-700 hover:bg-[#101010] hover:text-white dark:hover:bg-white dark:hover:text-[#101010] transition-colors whitespace-nowrap"
+              >
+                <UserPlus className="w-3.5 h-3.5 text-[#FF4026]" />
+                <span className="hidden sm:inline">สมัครสมาชิก</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => navigateTo('admin')}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-mono border transition-colors whitespace-nowrap ${
+                activePage === 'admin' || adminToken
+                  ? 'border-[#FF4026] bg-[#101010] text-white'
+                  : 'border-[#D9D9D9] dark:border-neutral-700 hover:border-[#FF4026]'
+              }`}
+              title="Admin Login & Status Management"
+            >
+              <KeyRound className="w-3.5 h-3.5 text-[#FF4026]" />
+              <span className="hidden sm:inline">{adminToken ? 'ADMIN ✓' : 'ADMIN'}</span>
+            </button>
 
             <button
               type="button"
@@ -1255,8 +1518,17 @@ export default function App() {
             onNavigate={navigateTo}
             onQuickPrompt={(prompt, refUrl, mode) => {
               const combined = refUrl ? `${prompt}\nReference URL: ${refUrl}`.trim() : prompt;
+              setExploreImportUrl(undefined);
+              setExploreUrlAction(undefined);
               setExploreQuery(combined);
               setExploreMode(mode === 'auto-create' ? 'AUTO CREATE' : 'FIND REF');
+              setExploreSessionKey((k) => k + 1);
+              navigateTo('explore');
+            }}
+            onUrlAction={(url, prompt, action) => {
+              setExploreImportUrl(url);
+              setExploreUrlAction(action);
+              setExploreQuery(prompt || undefined);
               setExploreSessionKey((k) => k + 1);
               navigateTo('explore');
             }}
@@ -1267,6 +1539,34 @@ export default function App() {
             onSaveReference={handleSaveReference}
             onDeleteReference={handleDeleteReference}
             onAddRefToProject={(ref) => handleAddRefToProject(ref, activeProject.id)}
+            currentMember={currentMember}
+          />
+        )}
+
+        {activePage === 'member' && (
+          <MemberAuthPage
+            memberToken={memberToken}
+            currentMember={currentMember}
+            dnaCompletionPercent={activeDna?.completionPercent || 0}
+            projectsCount={projects.length}
+            onAuthSuccess={handleMemberAuthSuccess}
+            onMemberUpdated={handleMemberUpdated}
+            onLogout={handleMemberLogout}
+            onNavigate={navigateTo}
+            onAdminUnlocked={(token) => {
+              setAdminToken(token);
+              navigateTo('admin');
+            }}
+          />
+        )}
+
+        {activePage === 'consultation' && (
+          <PrivateConsultationPage
+            memberToken={memberToken}
+            currentMember={currentMember}
+            projects={projects}
+            onOpenMemberAuth={() => navigateTo('member')}
+            onOpenAdmin={() => navigateTo('admin')}
           />
         )}
 
@@ -1291,6 +1591,8 @@ export default function App() {
             savedReferences={references}
             initialQuery={exploreQuery}
             initialMode={exploreMode}
+            initialImportUrl={exploreImportUrl}
+            initialUrlAction={exploreUrlAction}
             onSaveReference={handleSaveReference}
             onAddRefToProject={(ref) => handleAddRefToProject(ref, activeProject.id)}
             onSaveTransformResults={({ steps, map, proposals }) => {
@@ -1314,14 +1616,32 @@ export default function App() {
             onSaveReference={handleSaveReference}
             onDeleteReference={handleDeleteReference}
             onAddRefToProject={handleAddRefToProject}
+            onCreateBigIdeaFromRef={(ref) => {
+              if (ref.originalUrl) {
+                setExploreImportUrl(ref.originalUrl);
+                setExploreUrlAction('create-big-idea');
+                setExploreQuery(ref.creativeNotes || ref.title);
+              } else {
+                setExploreImportUrl(undefined);
+                setExploreUrlAction(undefined);
+                setExploreQuery(`${ref.title}: ${ref.creativeNotes || ref.creativePotential}`);
+                setExploreMode('AUTO CREATE');
+              }
+              setExploreSessionKey((k) => k + 1);
+              navigateTo('explore');
+            }}
           />
         )}
 
         {activePage === 'community' && (
           <CommunityPage
             posts={communityPosts}
-            canPublishToCommunity={Boolean(currentLead?.communityConsent)}
+            canPublishToCommunity={Boolean(
+              currentMember?.communityConsent ?? currentLead?.communityConsent
+            )}
             authorName={
+              currentMember?.stageName ||
+              currentMember?.fullName ||
               currentLead?.stageName ||
               currentLead?.fullName ||
               (CLOUD_SYNC_ENABLED ? currentUser?.displayName : null) ||
@@ -1423,6 +1743,7 @@ export default function App() {
             onAddLead={handleAddLead}
             onUpdateLead={handleUpdateLeadPatch}
             onDeleteLead={handleDeleteLead}
+            onSyncServerMembers={handleMergeServerMembers}
           />
         )}
       </main>
